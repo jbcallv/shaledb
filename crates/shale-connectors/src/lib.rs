@@ -8,8 +8,8 @@ pub mod reader;
 pub mod s3;
 pub mod sheet;
 
-pub use cloud::{is_remote_uri, resolve_remote_entries, CloudAuth};
-pub use discover::{discover_entries, discover_sources, hash_file, FileEntry, SourceFile, SourceFormat};
+pub use cloud::{is_remote_uri, resolve_remote_entries, sync_gdrive_at, CloudAuth};
+pub use discover::{discover_dir_entries, discover_entries, discover_sources, hash_file, FileEntry, SourceFile, SourceFormat};
 pub use fingerprint::template_signature;
 pub use postgres::{
     build_copy_in_sql, build_create_table_sql, connect_postgres, parse_pg_uri, quote_pg_ident,

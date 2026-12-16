@@ -9,8 +9,9 @@ use datafusion::prelude::{ParquetReadOptions, SessionConfig, SessionContext};
 use rayon::prelude::*;
 use shale_cache::{empty_record_batch, to_record_batch, CachedFileMeta, ShaleCache, StreamingParquetWriter};
 use shale_connectors::{
-    discover_entries, hash_file, is_remote_uri, read_sheets, resolve_remote_entries, template_signature,
-    CloudAuth, FileEntry, RawCell, RawSheet, SourceFile, SourceFormat,
+    discover_dir_entries, discover_entries, hash_file, is_remote_uri, read_sheets,
+    resolve_remote_entries, template_signature, CloudAuth, FileEntry, RawCell, RawSheet, SourceFile,
+    SourceFormat,
 };
 use shale_lang::{parse_query, plan_query, QueryPlan, SourceTarget};
 use shale_synthesizer::{infer_sheet_schema, ExtractionPlan, StructuralSynthesizer, Synthesizer};
@@ -77,6 +78,9 @@ impl ShaleEngine {
 
     pub fn discover_schemas(&self, uri: &str, auth: &CloudAuth) -> Result<Vec<TemplateCluster>> {
         let entries = self.discover_uri(uri, auth)?;
+        if entries.is_empty() {
+            return Ok(Vec::new());
+        }
         let sources = self.resolve_hashes(&entries)?;
         Ok(cluster_templates(&sources))
     }
@@ -208,6 +212,8 @@ impl ShaleEngine {
     fn discover_uri(&self, uri: &str, auth: &CloudAuth) -> Result<Vec<FileEntry>> {
         if is_remote_uri(uri) {
             resolve_remote_entries(uri, self.cache.root(), auth)
+        } else if Path::new(uri).is_dir() {
+            discover_dir_entries(Path::new(uri))
         } else {
             discover_entries(uri)
         }
@@ -226,6 +232,12 @@ impl ShaleEngine {
         quarantined: &mut Vec<QuarantinedFile>,
     ) -> Result<Option<PathBuf>> {
         let entries = self.discover_uri(uri, auth)?;
+        if entries.is_empty() {
+            if matches!(mode, ExecutionMode::Quarantine | ExecutionMode::Semantic) {
+                return Ok(None);
+            }
+            return Err(ShaleError::Connector(format!("no supported sources matched '{uri}'")));
+        }
         let sources = self.resolve_hashes(&entries)?;
         stats.files_scanned += sources.len();
 
@@ -322,13 +334,16 @@ impl ShaleEngine {
 
         if auto_extract {
             if auto_batches.is_empty() {
+                if matches!(mode, ExecutionMode::Quarantine | ExecutionMode::Semantic) {
+                    return Ok(None);
+                }
                 return Err(ShaleError::Engine(format!("no rows materialized for '{uri}'")));
             }
             return write_aligned_auto_parquet(&self.cache, &ds_key, &auto_batches, uri).map(Some);
         }
 
         let Some(writer) = stream else {
-            if mode == ExecutionMode::Quarantine {
+            if matches!(mode, ExecutionMode::Quarantine | ExecutionMode::Semantic) {
                 return Ok(None);
             }
             return Err(ShaleError::Engine(format!("no rows materialized for '{uri}'")));
@@ -509,7 +524,19 @@ impl ShaleEngine {
 
     fn register_empty_alias(&self, ctx: &SessionContext, alias: &str, schema: &Schema) -> Result<()> {
         let _ = ctx.deregister_table(alias);
-        let empty = empty_record_batch(schema)?;
+        let fallback;
+        let effective = if schema.columns.is_empty() {
+            fallback = Schema::new(vec![ColumnSpec {
+                name: "_empty".into(),
+                dtype: DataType::String,
+                nullable: true,
+                source_hint: None,
+            }]);
+            &fallback
+        } else {
+            schema
+        };
+        let empty = empty_record_batch(effective)?;
         let table = MemTable::try_new(empty.schema(), vec![vec![empty]])
             .map_err(|e| ShaleError::Engine(e.to_string()))?;
         ctx.register_table(alias, Arc::new(table))

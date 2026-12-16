@@ -32,6 +32,15 @@ pub struct SourceFile {
     pub content_hash: String,
 }
 
+pub fn discover_dir_entries(dir: &Path) -> Result<Vec<FileEntry>> {
+    let mut files = Vec::new();
+    if dir.is_dir() {
+        walk_dir_entries(dir, &mut files)?;
+    }
+    files.sort_by(|a, b| a.path.cmp(&b.path));
+    Ok(files)
+}
+
 pub fn discover_entries(pattern: &str) -> Result<Vec<FileEntry>> {
     if pattern.starts_with("postgres://") || pattern.starts_with("postgresql://") {
         return Ok(vec![FileEntry {

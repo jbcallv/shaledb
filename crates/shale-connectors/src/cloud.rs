@@ -1,4 +1,4 @@
-use crate::discover::{discover_entries, FileEntry};
+use crate::discover::{discover_dir_entries, FileEntry};
 use crate::s3::{download_s3_object, list_s3_objects, pct_encode, S3Auth};
 use serde_json::{json, Value as JsonVal};
 use shale_types::{Result, ShaleError};
@@ -79,7 +79,7 @@ pub fn resolve_remote_entries(uri: &str, staging_root: &Path, auth: &CloudAuth) 
         return Err(ShaleError::Connector(format!("unsupported remote scheme in '{uri}'")));
     }
 
-    discover_entries(&dir.to_string_lossy())
+    discover_dir_entries(&dir)
 }
 
 fn gdrive_get_json(url: &str, token: &str, ctx: &str) -> Result<JsonVal> {
@@ -106,15 +106,20 @@ fn gdrive_err_msg(body: &str) -> String {
 }
 
 fn sync_gdrive(target: &str, out_dir: &Path, token: &str) -> Result<()> {
+    sync_gdrive_at(target, out_dir, token, "https://www.googleapis.com")
+}
+
+pub fn sync_gdrive_at(target: &str, out_dir: &Path, token: &str, api_base: &str) -> Result<()> {
+    let base = api_base.trim_end_matches('/');
     let root_id = target.trim_start_matches("folder/").trim_matches('/');
     let meta_url = format!(
-        "https://www.googleapis.com/drive/v3/files/{root_id}?fields=id,name,mimeType,md5Checksum,capabilities(canDownload)&supportsAllDrives=true"
+        "{base}/drive/v3/files/{root_id}?fields=id,name,mimeType,md5Checksum,capabilities(canDownload)&supportsAllDrives=true"
     );
     let meta = gdrive_get_json(&meta_url, token, "gdrive metadata")?;
 
     let mime = meta.get("mimeType").and_then(JsonVal::as_str).unwrap_or("");
     if mime != "application/vnd.google-apps.folder" {
-        return download_gdrive_file(&meta, out_dir, token, true);
+        return download_gdrive_file(&meta, out_dir, token, base, true);
     }
 
     let mut stack = vec![(root_id.to_string(), out_dir.to_path_buf(), 0usize)];
@@ -126,7 +131,7 @@ fn sync_gdrive(target: &str, out_dir: &Path, token: &str) -> Result<()> {
         let mut page_token: Option<String> = None;
         loop {
             let mut list_url = format!(
-                "https://www.googleapis.com/drive/v3/files?q='{}'+in+parents+and+trashed=false&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=nextPageToken,files(id,name,mimeType,md5Checksum,capabilities(canDownload))",
+                "{base}/drive/v3/files?q='{}'+in+parents+and+trashed=false&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=nextPageToken,files(id,name,mimeType,md5Checksum,capabilities(canDownload))",
                 pct_encode(&folder_id)
             );
             if let Some(pt) = &page_token {
@@ -143,7 +148,7 @@ fn sync_gdrive(target: &str, out_dir: &Path, token: &str) -> Result<()> {
                         stack.push((sub_id.to_string(), dir.join(sub_name), depth + 1));
                     }
                 } else {
-                    download_gdrive_file(&f, &dir, token, false)?;
+                    download_gdrive_file(&f, &dir, token, base, false)?;
                 }
             }
             page_token = list.get("nextPageToken").and_then(JsonVal::as_str).map(str::to_string);
@@ -155,7 +160,7 @@ fn sync_gdrive(target: &str, out_dir: &Path, token: &str) -> Result<()> {
     Ok(())
 }
 
-fn download_gdrive_file(meta: &JsonVal, out_dir: &Path, token: &str, strict: bool) -> Result<()> {
+fn download_gdrive_file(meta: &JsonVal, out_dir: &Path, token: &str, api_base: &str, strict: bool) -> Result<()> {
     let id = meta.get("id").and_then(JsonVal::as_str).unwrap_or("");
     let name = meta.get("name").and_then(JsonVal::as_str).unwrap_or("file");
     let mime = meta.get("mimeType").and_then(JsonVal::as_str).unwrap_or("");
@@ -177,25 +182,25 @@ fn download_gdrive_file(meta: &JsonVal, out_dir: &Path, token: &str, strict: boo
 
     let (url, local_name) = match mime {
         "application/vnd.google-apps.spreadsheet" => (
-            format!("https://www.googleapis.com/drive/v3/files/{id}/export?mimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet&supportsAllDrives=true"),
+            format!("{api_base}/drive/v3/files/{id}/export?mimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet&supportsAllDrives=true"),
             ensure_ext(name, "xlsx"),
         ),
         "application/vnd.google-apps.document" => (
-            format!("https://www.googleapis.com/drive/v3/files/{id}/export?mimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document&supportsAllDrives=true"),
+            format!("{api_base}/drive/v3/files/{id}/export?mimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document&supportsAllDrives=true"),
             ensure_ext(name, "docx"),
         ),
         "application/vnd.google-apps.presentation" => (
-            format!("https://www.googleapis.com/drive/v3/files/{id}/export?mimeType=application/vnd.openxmlformats-officedocument.presentationml.presentation&supportsAllDrives=true"),
+            format!("{api_base}/drive/v3/files/{id}/export?mimeType=application/vnd.openxmlformats-officedocument.presentationml.presentation&supportsAllDrives=true"),
             ensure_ext(name, "pptx"),
         ),
         "application/vnd.google-apps.drawing" => (
-            format!("https://www.googleapis.com/drive/v3/files/{id}/export?mimeType=image/png&supportsAllDrives=true"),
+            format!("{api_base}/drive/v3/files/{id}/export?mimeType=image/png&supportsAllDrives=true"),
             ensure_ext(name, "png"),
         ),
         m if m.starts_with("application/vnd.google-apps.") => return Ok(()),
         _ => (
-            format!("https://www.googleapis.com/drive/v3/files/{id}?alt=media&supportsAllDrives=true"),
-            sanitize_filename(name),
+            format!("{api_base}/drive/v3/files/{id}?alt=media&supportsAllDrives=true"),
+            ensure_ext_for_mime(name, mime),
         ),
     };
 
@@ -437,6 +442,58 @@ fn ensure_ext(name: &str, ext: &str) -> String {
     } else {
         format!("{clean}.{ext}")
     }
+}
+
+fn ensure_ext_for_mime(name: &str, mime: &str) -> String {
+    let clean = sanitize_filename(name);
+    let has_known_ext = Path::new(&clean)
+        .extension()
+        .and_then(|e| e.to_str())
+        .is_some_and(|e| {
+            matches!(
+                e.to_ascii_lowercase().as_str(),
+                "xlsx"
+                    | "xls"
+                    | "ods"
+                    | "csv"
+                    | "tsv"
+                    | "json"
+                    | "jsonl"
+                    | "pdf"
+                    | "docx"
+                    | "pptx"
+                    | "txt"
+                    | "md"
+                    | "log"
+                    | "png"
+                    | "jpg"
+                    | "jpeg"
+                    | "webp"
+                    | "tiff"
+                    | "bmp"
+            )
+        });
+    if has_known_ext {
+        return clean;
+    }
+    let base_mime = mime.split(';').next().unwrap_or(mime).trim().to_ascii_lowercase();
+    let ext = match base_mime.as_str() {
+        "application/pdf" => Some("pdf"),
+        "text/csv" | "application/csv" => Some("csv"),
+        "text/tab-separated-values" => Some("tsv"),
+        "application/json" => Some("json"),
+        "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" => Some("xlsx"),
+        "application/vnd.ms-excel" => Some("xls"),
+        "application/vnd.openxmlformats-officedocument.wordprocessingml.document" => Some("docx"),
+        "application/vnd.openxmlformats-officedocument.presentationml.presentation" => Some("pptx"),
+        "text/plain" => Some("txt"),
+        "text/markdown" => Some("md"),
+        "image/png" => Some("png"),
+        "image/jpeg" => Some("jpg"),
+        "image/webp" => Some("webp"),
+        _ => None,
+    };
+    ext.map_or(clean, |e| ensure_ext(name, e))
 }
 
 fn sanitize_filename(name: &str) -> String {

@@ -442,3 +442,25 @@ async fn auto_extract_quarantine_and_schema_clustering() {
         .expect("pg source blocked");
     assert!(pg_src_err.to_string().contains("only allowed in INTO sinks"));
 }
+
+#[tokio::test]
+async fn empty_dir_in_quarantine_and_semantic_returns_zero_rows() {
+    let dir = tempdir().unwrap();
+    let empty_dir = dir.path().join("empty_folder");
+    fs::create_dir_all(&empty_dir).unwrap();
+    let engine = ShaleEngine::new(dir.path().join("cache")).unwrap();
+
+    for mode in ["MODE QUARANTINE", "MODE SEMANTIC"] {
+        for extract in ["EXTRACT *", "EXTRACT { vendor: STRING, total: CURRENCY }"] {
+            let q = format!(r#"FROM source("{}") {mode} {extract}"#, empty_dir.display());
+            let res = engine.execute(&q).await.unwrap();
+            let rows: usize = res.batches.iter().map(|b| b.num_rows()).sum();
+            assert_eq!(rows, 0, "expected 0 rows for {mode} {extract}");
+            assert_eq!(res.stats.files_scanned, 0);
+        }
+    }
+
+    let strict_q = format!(r#"FROM source("{}") MODE STRICT EXTRACT *"#, empty_dir.display());
+    let err = engine.execute(&strict_q).await.err().expect("strict empty folder errors");
+    assert!(err.to_string().contains("empty_folder"));
+}

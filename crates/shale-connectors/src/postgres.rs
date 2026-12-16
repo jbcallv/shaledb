@@ -5,14 +5,22 @@ use futures_util::{pin_mut, SinkExt};
 use rustls::{ClientConfig, RootCertStore};
 use shale_types::{Result, ShaleError};
 use std::sync::Arc;
-use tokio_postgres::{types::Type, Client, NoTls, Row};
+use tokio_postgres::{config::ChannelBinding, types::Type, Client, Config, NoTls, Row};
 use tokio_postgres_rustls::MakeRustlsConnect;
 
 pub async fn connect_postgres(dsn: &str) -> Result<Client> {
+    let mut pg_cfg: Config = dsn
+        .parse()
+        .map_err(|e| ShaleError::Connector(format!("postgres dsn parse: {e}")))?;
+    if pg_cfg.get_channel_binding() == ChannelBinding::Require {
+        pg_cfg.channel_binding(ChannelBinding::Prefer);
+    }
+
     if !should_use_tls(dsn) {
-        let (client, connection) = tokio_postgres::connect(dsn, NoTls)
+        let (client, connection) = pg_cfg
+            .connect(NoTls)
             .await
-            .map_err(|e| ShaleError::Connector(format!("postgres connect: {e}")))?;
+            .map_err(|e| ShaleError::Connector(format!("postgres connect: {e:?}")))?;
         tokio::spawn(async move {
             let _ = connection.await;
         });
@@ -30,9 +38,10 @@ pub async fn connect_postgres(dsn: &str) -> Result<Client> {
         .with_no_client_auth();
     let connector = MakeRustlsConnect::new(cfg);
 
-    let (client, connection) = tokio_postgres::connect(dsn, connector)
+    let (client, connection) = pg_cfg
+        .connect(connector)
         .await
-        .map_err(|e| ShaleError::Connector(format!("postgres tls connect: {e}")))?;
+        .map_err(|e| ShaleError::Connector(format!("postgres tls connect: {e:?}")))?;
     tokio::spawn(async move {
         let _ = connection.await;
     });

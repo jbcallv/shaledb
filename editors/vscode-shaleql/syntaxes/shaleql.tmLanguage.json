@@ -49,7 +49,7 @@
       "patterns": [
         {
           "name": "constant.language.mode.shaleql",
-          "match": "(?i)\\b(STRICT|SEMANTIC|QUARANTINE)\\b"
+          "match": "(?i)\\b(STRICT|SEMANTIC|EXPLORE|QUARANTINE)\\b"
         }
       ]
     },

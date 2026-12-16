@@ -1,6 +1,8 @@
 use crate::format::render_batches;
+use crate::server::{inspect_json, verify_json};
 use crate::OutputFormat;
 use serde_json::{json, Value};
+use shale_connectors::CloudAuth;
 use shale_engine::ShaleEngine;
 use shale_types::Result;
 use std::io::{self, BufRead, Write};
@@ -16,50 +18,180 @@ pub async fn serve(cache_dir: &Path) -> Result<()> {
         if line.trim().is_empty() {
             continue;
         }
-        let Ok(req) = serde_json::from_str::<Value>(&line) else { continue };
-        let id = req.get("id").cloned().unwrap_or(Value::Null);
-        let method = req.get("method").and_then(Value::as_str).unwrap_or("");
-        let resp = match method {
-            "initialize" => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": { "protocolVersion": "2024-11-05", "capabilities": { "tools": {} }, "serverInfo": { "name": "shale", "version": "0.1.0" } }
-            }),
-            "tools/list" => json!({
-                "jsonrpc": "2.0",
-                "id": id,
-                "result": {
-                    "tools": [{
-                        "name": "shale_query",
-                        "description": "Execute a ShaleQL query directly against raw Excel, CSV, or JSON files.",
-                        "inputSchema": {
-                            "type": "object",
-                            "properties": { "query": { "type": "string" } },
-                            "required": ["query"]
-                        }
-                    }]
-                }
-            }),
-            "tools/call" => handle_tool_call(&engine, id, &req).await,
-            _ => continue,
-        };
-        writeln!(stdout, "{resp}")?;
-        stdout.flush()?;
+        if let Some(resp) = handle_jsonrpc_line(&engine, &line).await {
+            writeln!(stdout, "{resp}")?;
+            stdout.flush()?;
+        }
     }
     Ok(())
 }
 
-async fn handle_tool_call(engine: &ShaleEngine, id: Value, req: &Value) -> Value {
-    let query = req
-        .pointer("/params/arguments/query")
-        .and_then(Value::as_str)
-        .unwrap_or("");
+async fn handle_jsonrpc_line(engine: &ShaleEngine, line: &str) -> Option<Value> {
+    let Ok(req) = serde_json::from_str::<Value>(line) else {
+        return Some(rpc_err(Value::Null, -32700, "Parse error: invalid JSON"));
+    };
+    let method = req.get("method").and_then(Value::as_str).unwrap_or("");
+    let req_id = req.get("id").cloned()?;
 
-    match engine.execute(query).await {
-        Ok(res) => match render_batches(&res.batches, OutputFormat::Json) {
-            Ok(text) => json!({ "jsonrpc": "2.0", "id": id, "result": { "content": [{ "type": "text", "text": text }] } }),
-            Err(e) => json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": e.to_string() }] } }),
+    let resp = match method {
+        "initialize" => rpc_ok(
+            req_id,
+            json!({
+                "protocolVersion": "2024-11-05",
+                "capabilities": { "tools": {} },
+                "serverInfo": { "name": "shale", "version": env!("CARGO_PKG_VERSION") }
+            }),
+        ),
+        "ping" => rpc_ok(req_id, json!({})),
+        "tools/list" => rpc_ok(req_id, json!({ "tools": tool_definitions() })),
+        "tools/call" => handle_tool_call(engine, req_id, &req).await,
+        _ => rpc_err(req_id, -32601, &format!("Method not found: {method}")),
+    };
+    Some(resp)
+}
+
+fn tool_definitions() -> Value {
+    json!([
+        {
+            "name": "shale_query",
+            "description": "Execute a ShaleQL query directly against spreadsheets, CSV, JSON, PDF, DOCX, PPTX, images, Postgres, or env-configured cloud URIs (gdrive://, dropbox://, gs://, s3://). Syntax: [WITH cte AS (...)] FROM source(\"<path_or_uri>\") [AS alias] [MODE STRICT|SEMANTIC|EXPLORE|QUARANTINE] [WHERE ...] EXTRACT * | { col: STRING|INT|FLOAT|CURRENCY|DATE|BOOL[?] [FROM \"Raw Header\"], ... } [AGGREGATE ...] [ORDER BY ...] [LIMIT n] [WITH PROVENANCE] [INTO postgres|parquet|csv(...)].",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "query": { "type": "string", "description": "ShaleQL query string" } },
+                "required": ["query"]
+            }
         },
-        Err(e) => json!({ "jsonrpc": "2.0", "id": id, "result": { "isError": true, "content": [{ "type": "text", "text": e.to_string() }] } }),
+        {
+            "name": "shale_schemas",
+            "description": "Discover template clusters and inferred column schemas (name, dtype, nullable) across a file, directory, glob, or cloud URI before writing EXTRACT.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "pattern": { "type": "string", "description": "Local path/glob or cloud URI" } },
+                "required": ["pattern"]
+            }
+        },
+        {
+            "name": "shale_inspect",
+            "description": "Inspect raw parsed sheets, row/column dimensions, and the first 15 rows of raw cell text so you can see exact header names.",
+            "inputSchema": {
+                "type": "object",
+                "properties": { "pattern": { "type": "string", "description": "Local path/glob or cloud URI" } },
+                "required": ["pattern"]
+            }
+        },
+        {
+            "name": "shale_verify",
+            "description": "Strictly verify matching files against a comma-separated col:TYPE? schema (e.g. 'vendor:STRING,amount:CURRENCY') and return per-sheet verification reports.",
+            "inputSchema": {
+                "type": "object",
+                "properties": {
+                    "pattern": { "type": "string", "description": "Local path/glob or cloud URI" },
+                    "schema": { "type": "string", "description": "Comma-separated col:TYPE? fields" }
+                },
+                "required": ["pattern", "schema"]
+            }
+        },
+        {
+            "name": "shale_connectors",
+            "description": "List which local and cloud connectors (postgres, gdrive, dropbox, gcs, s3, ocr) are configured in this MCP process environment.",
+            "inputSchema": { "type": "object", "properties": {} }
+        }
+    ])
+}
+
+async fn handle_tool_call(engine: &ShaleEngine, id: Value, req: &Value) -> Value {
+    let tool = req.pointer("/params/name").and_then(Value::as_str).unwrap_or("");
+    let args = req.pointer("/params/arguments");
+
+    match tool {
+        "shale_query" => {
+            let Some(query) = args.and_then(|a| a.get("query")).and_then(Value::as_str) else {
+                return rpc_err(id, -32602, "Missing required string argument: query");
+            };
+            match engine.execute(query).await {
+                Ok(res) => match render_batches(&res.batches, OutputFormat::Json) {
+                    Ok(text) => {
+                        let mut content = vec![json!({ "type": "text", "text": text })];
+                        if !res.quarantined.is_empty() {
+                            let notes = res
+                                .quarantined
+                                .iter()
+                                .map(|q| format!("{} -> {}", q.source_uri, q.reason))
+                                .collect::<Vec<_>>()
+                                .join("\n");
+                            content.push(json!({ "type": "text", "text": format!("[quarantined]\n{notes}") }));
+                        }
+                        rpc_ok(id, json!({ "content": content }))
+                    }
+                    Err(e) => tool_err(id, &e.to_string()),
+                },
+                Err(e) => tool_err(id, &e.to_string()),
+            }
+        }
+        "shale_schemas" => {
+            let Some(pattern) = args.and_then(|a| a.get("pattern")).and_then(Value::as_str) else {
+                return rpc_err(id, -32602, "Missing required string argument: pattern");
+            };
+            match engine.discover_schemas(pattern, &CloudAuth::from_env()) {
+                Ok(clusters) => tool_json(id, &json!({ "clusters": clusters })),
+                Err(e) => tool_err(id, &e.to_string()),
+            }
+        }
+        "shale_inspect" => {
+            let Some(pattern) = args.and_then(|a| a.get("pattern")).and_then(Value::as_str) else {
+                return rpc_err(id, -32602, "Missing required string argument: pattern");
+            };
+            match inspect_json(engine, pattern, &CloudAuth::from_env(), false) {
+                Ok(val) => tool_json(id, &val),
+                Err(e) => tool_err(id, &e.to_string()),
+            }
+        }
+        "shale_verify" => {
+            let Some(pattern) = args.and_then(|a| a.get("pattern")).and_then(Value::as_str) else {
+                return rpc_err(id, -32602, "Missing required string argument: pattern");
+            };
+            let Some(schema) = args.and_then(|a| a.get("schema")).and_then(Value::as_str) else {
+                return rpc_err(id, -32602, "Missing required string argument: schema");
+            };
+            match verify_json(engine, pattern, schema, &CloudAuth::from_env(), false) {
+                Ok(val) => tool_json(id, &val),
+                Err(e) => tool_err(id, &e.to_string()),
+            }
+        }
+        "shale_connectors" => {
+            let auth = CloudAuth::from_env();
+            let ocr = std::env::var("SHALE_OCR").unwrap_or_else(|_| "auto".into());
+            tool_json(
+                id,
+                &json!({
+                    "local": true,
+                    "postgres": true,
+                    "http": true,
+                    "gdrive": auth.gdrive_token.is_some(),
+                    "dropbox": auth.dropbox_token.is_some(),
+                    "gcs": auth.gcs_token.is_some(),
+                    "s3": auth.s3_auth.is_some(),
+                    "ocr": ocr
+                }),
+            )
+        }
+        _ => tool_err(id, &format!("Unknown tool '{tool}'")),
     }
+}
+
+fn rpc_ok(id: Value, result: Value) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "result": result })
+}
+
+fn rpc_err(id: Value, code: i64, message: &str) -> Value {
+    json!({ "jsonrpc": "2.0", "id": id, "error": { "code": code, "message": message } })
+}
+
+fn tool_json(id: Value, val: &Value) -> Value {
+    let text = serde_json::to_string_pretty(val).unwrap_or_else(|_| val.to_string());
+    rpc_ok(id, json!({ "content": [{ "type": "text", "text": text }] }))
+}
+
+fn tool_err(id: Value, msg: &str) -> Value {
+    rpc_ok(id, json!({ "isError": true, "content": [{ "type": "text", "text": msg }] }))
 }

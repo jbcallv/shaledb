@@ -39,7 +39,7 @@
     'BY', 'HAVING', 'ORDER', 'ASC', 'DESC', 'LIMIT', 'PROVENANCE', 'INTO',
     'VALUES', 'AND', 'OR', 'NOT', 'IS', 'NULL', 'LIKE'
   ]);
-  const MODES = new Set(['STRICT', 'SEMANTIC', 'QUARANTINE']);
+  const MODES = new Set(['STRICT', 'SEMANTIC', 'EXPLORE', 'QUARANTINE']);
   const TYPES = new Set(['STRING', 'TEXT', 'INT', 'INTEGER', 'FLOAT', 'NUMBER', 'CURRENCY', 'MONEY', 'DATE', 'BOOL', 'BOOLEAN']);
   const FUNCS = new Set([
     'SOURCE', 'POSTGRES', 'PG', 'PARQUET', 'CSV', 'SEMANTIC', 'FUZZY_MATCH',
@@ -175,6 +175,7 @@
       const defs: [string, string][] = [
         ['STRICT', 'Stop if any cell or TotalCheck fails'],
         ['SEMANTIC', 'Skip unmatched sheets & bad cells cleanly'],
+        ['EXPLORE', 'Alias for SEMANTIC · skip unmatched layouts'],
         ['QUARANTINE', 'Keep valid files & isolate failures']
       ];
       return {

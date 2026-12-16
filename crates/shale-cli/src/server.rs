@@ -125,7 +125,12 @@ async fn handle_conn(mut stream: TcpStream, pool: Arc<EnginePool>) -> Result<()>
         return write_json(&mut stream, 204, "").await;
     }
     if head.starts_with("GET /health") {
-        return write_json(&mut stream, 200, &json!({"status": "ok", "version": "0.5.0"}).to_string()).await;
+        return write_json(
+            &mut stream,
+            200,
+            &json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")}).to_string(),
+        )
+        .await;
     }
     if head.starts_with("GET /connectors") {
         let env_auth = CloudAuth::from_env();
@@ -265,7 +270,7 @@ fn discover_local_or_remote(pattern: &str, cache_root: &Path, auth: &CloudAuth) 
     }
 }
 
-fn inspect_json(engine: &ShaleEngine, pattern: &str, auth: &CloudAuth, cloud_only: bool) -> Result<Value> {
+pub(crate) fn inspect_json(engine: &ShaleEngine, pattern: &str, auth: &CloudAuth, cloud_only: bool) -> Result<Value> {
     if cloud_only && !is_remote_uri(pattern) {
         return Err(ShaleError::Engine("local paths disabled in hosted mode".into()));
     }
@@ -327,7 +332,7 @@ fn display_inspect_path(pattern: &str, cache_root: &Path, entry_path: &Path) -> 
     entry_path.display().to_string()
 }
 
-fn verify_json(engine: &ShaleEngine, pattern: &str, schema_str: &str, auth: &CloudAuth, cloud_only: bool) -> Result<Value> {
+pub(crate) fn verify_json(engine: &ShaleEngine, pattern: &str, schema_str: &str, auth: &CloudAuth, cloud_only: bool) -> Result<Value> {
     if cloud_only && !is_remote_uri(pattern) {
         return Err(ShaleError::Engine("local paths disabled in hosted mode".into()));
     }

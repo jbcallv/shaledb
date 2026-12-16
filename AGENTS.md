@@ -33,7 +33,7 @@ shale-cli (bin: `shale`: query | run | inspect | schemas | verify | serve | clou
 - `crates/shale-engine/src/udf.rs`: Registers `similarity(str, str) -> f64`, `fuzzy_match(str, str, f64) -> bool`, `hamming_dist(hex, hex) -> i64`.
 - `crates/shale-engine/src/semantic.rs`: `filter_batches_semantically` using token + char-trigram similarity (`>= 0.16`).
 - `crates/shale-cloud/`: Control-plane API matching `dashboard/BACKEND.md` (`shale cloud` CLI; `--local` embedded `redb` store or hosted Postgres + AES-256-GCM token vault, Google/GitHub/Magic-Link auth, Drive/Dropbox/GCS OAuth, S3 STS `AssumeRole`, Stripe billing, background sync/destination scheduler).
-- `crates/shale-cli/src/server.rs` & `mcp.rs`: Per-workspace pooled HTTP engine (`GET /health`, `GET /connectors`, `POST /schemas`, `POST /inspect`, `POST /verify`, `POST /query`, `--cloud-only` tenant lock) and stdio MCP server (`shale_query` tool).
+- `crates/shale-cli/src/server.rs` & `mcp.rs`: Per-workspace pooled HTTP engine (`GET /health`, `GET /connectors`, `POST /schemas`, `POST /inspect`, `POST /verify`, `POST /query`, `--cloud-only` tenant lock) and stdio JSON-RPC 2.0 MCP server (`shale_query`, `shale_schemas`, `shale_inspect`, `shale_verify`, `shale_connectors`).
 - `editors/vscode-shaleql/`: TextMate `.shql` syntax highlighting extension (ready for `ln -s`, `.vsix` packaging, or `vsce publish`).
 - `examples/`: Runnable `.shql` sample scripts (`shale run examples/reconcile_invoices.shql`).
 
@@ -43,7 +43,7 @@ shale-cli (bin: `shale`: query | run | inspect | schemas | verify | serve | clou
 3. **`EXTRACT *` & `EXTRACT { ... }`:** Required when `FROM` uses `source(...)`; optional when `FROM` references a CTE.
    - `EXTRACT *` auto-infers headers, types, and nullability per sheet template and aligns columns into a unified table across multi-template directories.
    - Explicit `EXTRACT { col: TYPE[?] [FROM "<raw_header>"], ... }` supports `STRING` (`TEXT`), `INT` (`INTEGER`), `FLOAT` (`NUMBER`), `CURRENCY` (`MONEY`), `DATE`, `BOOL` (`BOOLEAN`), `?` for nullable, and optional `FROM "<raw_header>"` pinning.
-   - Modes: `MODE STRICT` (fail-fast), `MODE SEMANTIC` (skip non-matching layouts), `MODE QUARANTINE` (strict per-file validation + isolate bad files in `QueryResult.quarantined` without failing good files).
+   - Modes: `MODE STRICT` (fail-fast), `MODE SEMANTIC` (or `MODE EXPLORE` alias: skip non-matching layouts), `MODE QUARANTINE` (strict per-file validation + isolate bad files in `QueryResult.quarantined` without failing good files).
 4. **Automatic Sheet Schemas (for `JOIN source(...)` or direct queries):**
    - `.pdf`: `page: INT, line: INT, text: STRING` (plus any detected 2D `pdf_table_p{n}` sheets).
    - `.docx`: `line: INT, text: STRING` (`document`) + `table_{n}` sheets.

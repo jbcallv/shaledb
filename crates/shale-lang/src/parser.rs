@@ -155,9 +155,9 @@ impl Parser {
         let ident = self.expect_ident()?;
         match ident.to_ascii_uppercase().as_str() {
             "STRICT" => Ok(ExecutionMode::Strict),
-            "SEMANTIC" => Ok(ExecutionMode::Semantic),
+            "SEMANTIC" | "EXPLORE" => Ok(ExecutionMode::Semantic),
             "QUARANTINE" => Ok(ExecutionMode::Quarantine),
-            _ => Err(self.err_here("expected STRICT, SEMANTIC, or QUARANTINE")),
+            _ => Err(self.err_here("expected STRICT, SEMANTIC (or EXPLORE), or QUARANTINE")),
         }
     }
 

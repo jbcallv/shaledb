@@ -1,6 +1,8 @@
 use rust_xlsxwriter::Workbook;
+use serde_json::{json, Value};
+use std::io::Write;
 use std::path::Path;
-use std::process::Command;
+use std::process::{Command, Stdio};
 use tempfile::tempdir;
 
 fn make_sample(path: &Path) {
@@ -84,4 +86,74 @@ fn cli_verify_inspect_and_query_json() {
         .unwrap();
     assert!(run_out.status.success(), "{}", String::from_utf8_lossy(&run_out.stderr));
     assert!(String::from_utf8_lossy(&run_out.stdout).contains("Acme"));
+}
+
+#[test]
+fn mcp_stdio_handles_errors_ping_unknown_methods_and_all_tools() {
+    let dir = tempdir().unwrap();
+    let xlsx = dir.path().join("inv.xlsx");
+    let cache = dir.path().join("cache");
+    make_sample(&xlsx);
+
+    let bin = env!("CARGO_BIN_EXE_shale");
+    let mut child = Command::new(bin)
+        .args(["--cache-dir", cache.to_str().unwrap(), "mcp"])
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+
+    {
+        let stdin = child.stdin.as_mut().unwrap();
+        let lines = [
+            "{bad json".to_string(),
+            json!({"jsonrpc":"2.0","id":1,"method":"initialize"}).to_string(),
+            json!({"jsonrpc":"2.0","method":"notifications/initialized"}).to_string(),
+            json!({"jsonrpc":"2.0","id":2,"method":"ping"}).to_string(),
+            json!({"jsonrpc":"2.0","id":3,"method":"resources/list"}).to_string(),
+            json!({"jsonrpc":"2.0","id":4,"method":"prompts/list"}).to_string(),
+            json!({"jsonrpc":"2.0","id":5,"method":"tools/list"}).to_string(),
+            json!({"jsonrpc":"2.0","id":6,"method":"tools/call","params":{"name":"shale_connectors","arguments":{}}}).to_string(),
+            json!({"jsonrpc":"2.0","id":7,"method":"tools/call","params":{"name":"shale_schemas","arguments":{"pattern":xlsx.to_str().unwrap()}}}).to_string(),
+            json!({"jsonrpc":"2.0","id":8,"method":"tools/call","params":{"name":"shale_inspect","arguments":{"pattern":xlsx.to_str().unwrap()}}}).to_string(),
+            json!({"jsonrpc":"2.0","id":9,"method":"tools/call","params":{"name":"shale_verify","arguments":{"pattern":xlsx.to_str().unwrap(),"schema":"vendor:STRING,amount:CURRENCY"}}}).to_string(),
+            json!({"jsonrpc":"2.0","id":10,"method":"tools/call","params":{"name":"shale_query","arguments":{"query":format!("FROM source(\"{}\") MODE EXPLORE EXTRACT {{ vendor: STRING, amount: CURRENCY }}", xlsx.display())}}}).to_string(),
+            json!({"jsonrpc":"2.0","id":11,"method":"tools/call","params":{"name":"missing_tool","arguments":{}}}).to_string(),
+        ];
+        for l in lines {
+            writeln!(stdin, "{l}").unwrap();
+        }
+    }
+
+    let out = child.wait_with_output().unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let stdout = String::from_utf8_lossy(&out.stdout);
+    let replies: Vec<Value> = stdout
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+
+    // Notification (no id) must produce no reply -> 12 replies for 12 requests + bad json.
+    assert_eq!(replies.len(), 12, "replies: {stdout}");
+    assert_eq!(replies[0]["error"]["code"], -32700);
+    assert_eq!(replies[1]["id"], 1);
+    assert_eq!(replies[1]["result"]["serverInfo"]["version"], env!("CARGO_PKG_VERSION"));
+    assert_eq!(replies[2]["id"], 2);
+    assert_eq!(replies[2]["result"], json!({}));
+    assert_eq!(replies[3]["id"], 3);
+    assert_eq!(replies[3]["error"]["code"], -32601);
+    assert_eq!(replies[4]["id"], 4);
+    assert_eq!(replies[4]["error"]["code"], -32601);
+
+    let tools = replies[5]["result"]["tools"].as_array().unwrap();
+    let names: Vec<&str> = tools.iter().filter_map(|t| t["name"].as_str()).collect();
+    assert_eq!(names, ["shale_query", "shale_schemas", "shale_inspect", "shale_verify", "shale_connectors"]);
+
+    assert!(replies[6]["result"]["content"][0]["text"].as_str().unwrap().contains("\"local\": true"));
+    assert!(replies[7]["result"]["content"][0]["text"].as_str().unwrap().contains("clusters"));
+    assert!(replies[8]["result"]["content"][0]["text"].as_str().unwrap().contains("sheets"));
+    assert!(replies[9]["result"]["content"][0]["text"].as_str().unwrap().contains("checks_passed"));
+    assert!(replies[10]["result"]["content"][0]["text"].as_str().unwrap().contains("Acme"));
+    assert_eq!(replies[11]["result"]["isError"], true);
 }

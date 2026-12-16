@@ -126,4 +126,7 @@ fn parses_auto_extract_quarantine_and_from_hints() {
     let ast2 = parse_query(q2).expect("from hint");
     assert_eq!(ast2.extract.columns[0].source_hint.as_deref(), Some("BILL TO"));
     assert_eq!(ast2.extract.columns[1].source_hint, None);
+
+    let q3 = r#"FROM source("a.xlsx") MODE EXPLORE EXTRACT *"#;
+    assert_eq!(parse_query(q3).expect("explore mode").mode, ExecutionMode::Semantic);
 }

@@ -35,7 +35,9 @@
   let destSaving = $state(false);
 
   const mode = $derived<Mode>(
-    (text.match(/^\s*MODE\s+(STRICT|SEMANTIC|QUARANTINE)/im)?.[1]?.toUpperCase() as Mode) ?? 'STRICT'
+    ((m) => (m === 'EXPLORE' ? 'SEMANTIC' : (m as Mode)))(
+      text.match(/^\s*MODE\s+(STRICT|SEMANTIC|EXPLORE|QUARANTINE)/im)?.[1]?.toUpperCase() ?? 'STRICT'
+    )
   );
   const modeHelp: Record<Mode, string> = {
     STRICT: 'Strict mode: stops and reports exact row/column errors if any cell or total check fails.',

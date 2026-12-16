@@ -12,8 +12,19 @@ use std::collections::BTreeSet;
 use std::fs;
 use std::net::{IpAddr, ToSocketAddrs};
 use std::path::Path;
-use std::sync::Arc;
+use std::sync::{Arc, OnceLock};
 use std::time::Duration as StdDuration;
+
+fn engine_http_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .timeout_global(Some(StdDuration::from_secs(60)))
+            .http_status_as_error(false)
+            .build()
+            .into()
+    })
+}
 
 pub fn has_parent_traversal(uri: &str) -> bool {
     uri.split(['/', '\\', '?'])
@@ -269,10 +280,8 @@ async fn post_engine_query(
         "s3_auth": auth.s3_auth,
     });
     let fut = tokio::task::spawn_blocking(move || -> Result<(u16, JsonVal)> {
-        let resp = ureq::post(&url)
-            .config()
-            .http_status_as_error(false)
-            .build()
+        let resp = engine_http_agent()
+            .post(&url)
             .send_json(&payload)
             .map_err(|e| ShaleError::Engine(format!("Engine connection failed: {e}")))?;
         let status = resp.status().as_u16();
@@ -414,13 +423,19 @@ pub async fn rerun_quarantine_item(
 
 pub async fn test_postgres_connection(dsn: &str, local_mode: bool) -> Result<()> {
     validate_public_pg_target(dsn, local_mode)?;
-    let client = shale_connectors::connect_postgres(dsn)
+    let fut = async {
+        let client = shale_connectors::connect_postgres(dsn)
+            .await
+            .map_err(|e| ShaleError::Engine(format!("Postgres connection failed: {e}")))?;
+        client
+            .simple_query("SELECT 1")
+            .await
+            .map_err(|e| ShaleError::Engine(format!("Postgres connection failed: {e}")))?;
+        Ok::<(), ShaleError>(())
+    };
+    tokio::time::timeout(StdDuration::from_secs(15), fut)
         .await
-        .map_err(|e| ShaleError::Engine(format!("Postgres connection failed: {e}")))?;
-    client
-        .simple_query("SELECT 1")
-        .await
-        .map_err(|e| ShaleError::Engine(format!("Postgres connection failed: {e}")))?;
+        .map_err(|_| ShaleError::Engine("Postgres connection timed out after 15s".into()))??;
     Ok(())
 }
 

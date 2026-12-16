@@ -140,6 +140,11 @@ async function call<T>(method: string, path: string, body?: unknown): Promise<T>
     if (!location.pathname.startsWith('/login')) goto('/login');
     throw new ApiError(401, 'Signed out');
   }
+  if (res.status === 402) {
+    if (!location.pathname.startsWith('/billing')) goto('/billing');
+    const data = await res.json().catch(() => ({}));
+    throw new ApiError(402, (data as { error?: string }).error ?? 'Active Shale Cloud plan required');
+  }
   if (res.status === 204) return undefined as T;
   const data = await res.json().catch(() => ({}));
   if (!res.ok) throw new ApiError(res.status, (data as { error?: string }).error ?? `Request failed (${res.status})`);

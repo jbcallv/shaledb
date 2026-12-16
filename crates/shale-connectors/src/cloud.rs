@@ -2,9 +2,23 @@ use crate::discover::{discover_dir_entries, FileEntry};
 use crate::s3::{download_s3_object, list_s3_objects, pct_encode, S3Auth};
 use serde_json::{json, Value as JsonVal};
 use shale_types::{Result, ShaleError};
+use std::collections::HashSet;
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+fn cloud_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(30)))
+            .http_status_as_error(false)
+            .build()
+            .into()
+    })
+}
 
 #[derive(Debug, Clone, Default)]
 pub struct CloudAuth {
@@ -83,12 +97,24 @@ pub fn resolve_remote_entries(uri: &str, staging_root: &Path, auth: &CloudAuth) 
 }
 
 fn gdrive_get_json(url: &str, token: &str, ctx: &str) -> Result<JsonVal> {
-    let mut resp = ureq::get(url)
-        .config()
-        .http_status_as_error(false)
-        .build()
+    let mut resp = cloud_agent()
+        .get(url)
         .header("Authorization", &format!("Bearer {token}"))
         .call()
+        .map_err(|e| ShaleError::Connector(format!("{ctx}: {e}")))?;
+    let status = resp.status().as_u16();
+    let txt = resp.body_mut().read_to_string().unwrap_or_default();
+    if status >= 400 {
+        return Err(ShaleError::Connector(format!("{ctx}: http {status}: {}", gdrive_err_msg(&txt))));
+    }
+    serde_json::from_str(&txt).map_err(|e| ShaleError::Connector(format!("{ctx}: {e}")))
+}
+
+fn post_json_bearer(url: &str, token: &str, body: &JsonVal, ctx: &str) -> Result<JsonVal> {
+    let mut resp = cloud_agent()
+        .post(url)
+        .header("Authorization", &format!("Bearer {token}"))
+        .send_json(body)
         .map_err(|e| ShaleError::Connector(format!("{ctx}: {e}")))?;
     let status = resp.status().as_u16();
     let txt = resp.body_mut().read_to_string().unwrap_or_default();
@@ -119,9 +145,11 @@ pub fn sync_gdrive_at(target: &str, out_dir: &Path, token: &str, api_base: &str)
 
     let mime = meta.get("mimeType").and_then(JsonVal::as_str).unwrap_or("");
     if mime != "application/vnd.google-apps.folder" {
-        return download_gdrive_file(&meta, out_dir, token, base, true);
+        let _ = download_gdrive_file(&meta, out_dir, token, base, true)?;
+        return Ok(());
     }
 
+    let mut seen = HashSet::new();
     let mut stack = vec![(root_id.to_string(), out_dir.to_path_buf(), 0usize)];
     while let Some((folder_id, dir, depth)) = stack.pop() {
         if depth > 8 {
@@ -147,8 +175,8 @@ pub fn sync_gdrive_at(target: &str, out_dir: &Path, token: &str, api_base: &str)
                     if !sub_id.is_empty() {
                         stack.push((sub_id.to_string(), dir.join(sub_name), depth + 1));
                     }
-                } else {
-                    download_gdrive_file(&f, &dir, token, base, false)?;
+                } else if let Some(dest) = download_gdrive_file(&f, &dir, token, base, false)? {
+                    record_seen(&mut seen, &dest);
                 }
             }
             page_token = list.get("nextPageToken").and_then(JsonVal::as_str).map(str::to_string);
@@ -157,10 +185,17 @@ pub fn sync_gdrive_at(target: &str, out_dir: &Path, token: &str, api_base: &str)
             }
         }
     }
+    prune_stale_files(out_dir, &seen);
     Ok(())
 }
 
-fn download_gdrive_file(meta: &JsonVal, out_dir: &Path, token: &str, api_base: &str, strict: bool) -> Result<()> {
+fn download_gdrive_file(
+    meta: &JsonVal,
+    out_dir: &Path,
+    token: &str,
+    api_base: &str,
+    strict: bool,
+) -> Result<Option<PathBuf>> {
     let id = meta.get("id").and_then(JsonVal::as_str).unwrap_or("");
     let name = meta.get("name").and_then(JsonVal::as_str).unwrap_or("file");
     let mime = meta.get("mimeType").and_then(JsonVal::as_str).unwrap_or("");
@@ -177,7 +212,7 @@ fn download_gdrive_file(meta: &JsonVal, out_dir: &Path, token: &str, api_base: &
             )));
         }
         eprintln!("[gdrive] skipping '{name}': download disabled by owner");
-        return Ok(());
+        return Ok(None);
     }
 
     let (url, local_name) = match mime {
@@ -197,7 +232,7 @@ fn download_gdrive_file(meta: &JsonVal, out_dir: &Path, token: &str, api_base: &
             format!("{api_base}/drive/v3/files/{id}/export?mimeType=image/png&supportsAllDrives=true"),
             ensure_ext(name, "png"),
         ),
-        m if m.starts_with("application/vnd.google-apps.") => return Ok(()),
+        m if m.starts_with("application/vnd.google-apps.") => return Ok(None),
         _ => (
             format!("{api_base}/drive/v3/files/{id}?alt=media&supportsAllDrives=true"),
             ensure_ext_for_mime(name, mime),
@@ -207,13 +242,11 @@ fn download_gdrive_file(meta: &JsonVal, out_dir: &Path, token: &str, api_base: &
     let dest = out_dir.join(format!("{id}_{local_name}"));
     let md5 = meta.get("md5Checksum").and_then(JsonVal::as_str);
     if dest.exists() && is_etag_fresh(&dest, md5) {
-        return Ok(());
+        return Ok(Some(dest));
     }
 
-    let mut resp = ureq::get(&url)
-        .config()
-        .http_status_as_error(false)
-        .build()
+    let mut resp = cloud_agent()
+        .get(&url)
         .header("Authorization", &format!("Bearer {token}"))
         .call()
         .map_err(|e| ShaleError::Connector(format!("gdrive download '{name}': {e}")))?;
@@ -222,43 +255,45 @@ fn download_gdrive_file(meta: &JsonVal, out_dir: &Path, token: &str, api_base: &
         let msg = gdrive_err_msg(&resp.body_mut().read_to_string().unwrap_or_default());
         if !strict && status == 403 {
             eprintln!("[gdrive] skipping '{name}' (http 403): {msg}");
-            return Ok(());
+            return Ok(None);
         }
         return Err(ShaleError::Connector(format!("gdrive download '{name}': http {status}: {msg}")));
     }
-    stream_to_file(&mut resp.body_mut().as_reader(), &dest, md5)
+    stream_to_file(&mut resp.body_mut().as_reader(), &dest, md5)?;
+    Ok(Some(dest))
 }
 
 fn sync_dropbox(raw_path: &str, out_dir: &Path, token: &str) -> Result<()> {
     let dbx_path = if raw_path.starts_with('/') { raw_path.to_string() } else { format!("/{raw_path}") };
-    let meta: JsonVal = ureq::post("https://api.dropboxapi.com/2/files/get_metadata")
-        .header("Authorization", &format!("Bearer {token}"))
-        .send_json(json!({ "path": dbx_path }))
-        .map_err(|e| ShaleError::Connector(format!("dropbox metadata: {e}")))?
-        .body_mut()
-        .read_json()
-        .map_err(|e| ShaleError::Connector(e.to_string()))?;
+    let meta = post_json_bearer(
+        "https://api.dropboxapi.com/2/files/get_metadata",
+        token,
+        &json!({ "path": dbx_path }),
+        "dropbox metadata",
+    )?;
 
     let tag = meta.get(".tag").and_then(JsonVal::as_str).unwrap_or("");
     if tag == "file" {
-        return download_dropbox_file(&meta, out_dir, token);
+        let _ = download_dropbox_file(&meta, out_dir, token)?;
+        return Ok(());
     }
     if tag != "folder" {
         return Ok(());
     }
 
-    let mut page: JsonVal = ureq::post("https://api.dropboxapi.com/2/files/list_folder")
-        .header("Authorization", &format!("Bearer {token}"))
-        .send_json(json!({ "path": dbx_path, "recursive": true }))
-        .map_err(|e| ShaleError::Connector(format!("dropbox list: {e}")))?
-        .body_mut()
-        .read_json()
-        .map_err(|e| ShaleError::Connector(e.to_string()))?;
+    let mut page = post_json_bearer(
+        "https://api.dropboxapi.com/2/files/list_folder",
+        token,
+        &json!({ "path": dbx_path, "recursive": true }),
+        "dropbox list",
+    )?;
 
+    let mut seen = HashSet::new();
     loop {
         for entry in page.get("entries").and_then(JsonVal::as_array).cloned().unwrap_or_default() {
             if entry.get(".tag").and_then(JsonVal::as_str) == Some("file") {
-                download_dropbox_file(&entry, out_dir, token)?;
+                let dest = download_dropbox_file(&entry, out_dir, token)?;
+                record_seen(&mut seen, &dest);
             }
         }
         let has_more = page.get("has_more").and_then(JsonVal::as_bool).unwrap_or(false);
@@ -266,18 +301,18 @@ fn sync_dropbox(raw_path: &str, out_dir: &Path, token: &str) -> Result<()> {
         if !has_more {
             break;
         }
-        page = ureq::post("https://api.dropboxapi.com/2/files/list_folder/continue")
-            .header("Authorization", &format!("Bearer {token}"))
-            .send_json(json!({ "cursor": cursor }))
-            .map_err(|e| ShaleError::Connector(format!("dropbox continue: {e}")))?
-            .body_mut()
-            .read_json()
-            .map_err(|e| ShaleError::Connector(e.to_string()))?;
+        page = post_json_bearer(
+            "https://api.dropboxapi.com/2/files/list_folder/continue",
+            token,
+            &json!({ "cursor": cursor }),
+            "dropbox continue",
+        )?;
     }
+    prune_stale_files(out_dir, &seen);
     Ok(())
 }
 
-fn download_dropbox_file(meta: &JsonVal, out_dir: &Path, token: &str) -> Result<()> {
+fn download_dropbox_file(meta: &JsonVal, out_dir: &Path, token: &str) -> Result<PathBuf> {
     let path_display = meta.get("path_lower").and_then(JsonVal::as_str).unwrap_or("");
     let name = meta.get("name").and_then(JsonVal::as_str).unwrap_or("file");
     let chash = meta.get("content_hash").and_then(JsonVal::as_str);
@@ -287,21 +322,29 @@ fn download_dropbox_file(meta: &JsonVal, out_dir: &Path, token: &str) -> Result<
     );
     let dest = out_dir.join(rel);
     if dest.exists() && is_etag_fresh(&dest, chash) {
-        return Ok(());
+        return Ok(dest);
     }
 
     let api_arg = json!({ "path": path_display }).to_string();
-    let mut resp = ureq::post("https://content.dropboxapi.com/2/files/download")
+    let mut resp = cloud_agent()
+        .post("https://content.dropboxapi.com/2/files/download")
         .header("Authorization", &format!("Bearer {token}"))
         .header("Dropbox-API-Arg", &api_arg)
         .send_empty()
         .map_err(|e| ShaleError::Connector(format!("dropbox download '{name}': {e}")))?;
-    stream_to_file(&mut resp.body_mut().as_reader(), &dest, chash)
+    let status = resp.status().as_u16();
+    if status >= 400 {
+        let msg = gdrive_err_msg(&resp.body_mut().read_to_string().unwrap_or_default());
+        return Err(ShaleError::Connector(format!("dropbox download '{name}': http {status}: {msg}")));
+    }
+    stream_to_file(&mut resp.body_mut().as_reader(), &dest, chash)?;
+    Ok(dest)
 }
 
 fn sync_gcs(rest: &str, out_dir: &Path, token: &str) -> Result<()> {
     let (bucket, prefix) = split_bucket_prefix(rest)?;
     let mut page_token: Option<String> = None;
+    let mut seen = HashSet::new();
 
     loop {
         let mut url = format!(
@@ -312,13 +355,7 @@ fn sync_gcs(rest: &str, out_dir: &Path, token: &str) -> Result<()> {
         if let Some(pt) = &page_token {
             url.push_str(&format!("&pageToken={}", pct_encode(pt)));
         }
-        let list: JsonVal = ureq::get(&url)
-            .header("Authorization", &format!("Bearer {token}"))
-            .call()
-            .map_err(|e| ShaleError::Connector(format!("gcs list '{bucket}': {e}")))?
-            .body_mut()
-            .read_json()
-            .map_err(|e| ShaleError::Connector(e.to_string()))?;
+        let list = gdrive_get_json(&url, token, &format!("gcs list '{bucket}'"))?;
 
         for item in list.get("items").and_then(JsonVal::as_array).cloned().unwrap_or_default() {
             let obj_name = item.get("name").and_then(JsonVal::as_str).unwrap_or("");
@@ -330,6 +367,7 @@ fn sync_gcs(rest: &str, out_dir: &Path, token: &str) -> Result<()> {
                 .or_else(|| item.get("etag"))
                 .and_then(JsonVal::as_str);
             let dest = out_dir.join(sanitize_rel_subpath(obj_name));
+            record_seen(&mut seen, &dest);
             if dest.exists() && is_etag_fresh(&dest, tag) {
                 continue;
             }
@@ -338,10 +376,16 @@ fn sync_gcs(rest: &str, out_dir: &Path, token: &str) -> Result<()> {
                 pct_encode(bucket),
                 pct_encode(obj_name)
             );
-            let mut resp = ureq::get(&dl_url)
+            let mut resp = cloud_agent()
+                .get(&dl_url)
                 .header("Authorization", &format!("Bearer {token}"))
                 .call()
                 .map_err(|e| ShaleError::Connector(format!("gcs download '{obj_name}': {e}")))?;
+            let status = resp.status().as_u16();
+            if status >= 400 {
+                let msg = gdrive_err_msg(&resp.body_mut().read_to_string().unwrap_or_default());
+                return Err(ShaleError::Connector(format!("gcs download '{obj_name}': http {status}: {msg}")));
+            }
             stream_to_file(&mut resp.body_mut().as_reader(), &dest, tag)?;
         }
 
@@ -350,22 +394,31 @@ fn sync_gcs(rest: &str, out_dir: &Path, token: &str) -> Result<()> {
             break;
         }
     }
+    prune_stale_files(out_dir, &seen);
     Ok(())
 }
 
 fn sync_s3(rest: &str, out_dir: &Path, s3: &S3Auth) -> Result<()> {
     let (bucket, prefix) = split_bucket_prefix(rest)?;
     let objects = list_s3_objects(s3, bucket, prefix)?;
+    let mut seen = HashSet::new();
     for obj in objects {
-        download_s3_object(s3, bucket, &obj.key, &obj.etag, out_dir)?;
+        let dest = download_s3_object(s3, bucket, &obj.key, &obj.etag, out_dir)?;
+        record_seen(&mut seen, &dest);
     }
+    prune_stale_files(out_dir, &seen);
     Ok(())
 }
 
 fn sync_http(url: &str, out_dir: &Path) -> Result<()> {
-    let mut resp = ureq::get(url)
+    let mut resp = cloud_agent()
+        .get(url)
         .call()
         .map_err(|e| ShaleError::Connector(format!("http fetch '{url}': {e}")))?;
+    let status = resp.status().as_u16();
+    if status >= 400 {
+        return Err(ShaleError::Connector(format!("http fetch '{url}': http {status}")));
+    }
     let ctype = resp
         .headers()
         .get("content-type")
@@ -517,6 +570,31 @@ fn etag_path(dest: &Path) -> PathBuf {
 fn is_etag_fresh(dest: &Path, tag: Option<&str>) -> bool {
     let Some(expected) = tag else { return false };
     fs::read_to_string(etag_path(dest)).is_ok_and(|saved| saved.trim() == expected)
+}
+
+fn record_seen(seen: &mut HashSet<PathBuf>, dest: &Path) {
+    seen.insert(dest.to_path_buf());
+    seen.insert(etag_path(dest));
+}
+
+fn prune_stale_files(root: &Path, seen: &HashSet<PathBuf>) {
+    let mut dirs = vec![root.to_path_buf()];
+    let mut subdirs = Vec::new();
+    while let Some(dir) = dirs.pop() {
+        let Ok(entries) = fs::read_dir(&dir) else { continue };
+        for entry in entries.flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                dirs.push(path.clone());
+                subdirs.push(path);
+            } else if !seen.contains(&path) {
+                let _ = fs::remove_file(path);
+            }
+        }
+    }
+    for sub in subdirs.into_iter().rev() {
+        let _ = fs::remove_dir(sub);
+    }
 }
 
 fn short_hash(s: &str) -> String {

@@ -9,7 +9,11 @@
   let error = $state('');
 
   onMount(async () => {
-    b = await api.billing();
+    try {
+      b = await api.billing();
+    } catch (e) {
+      error = (e as Error).message;
+    }
   });
 
   // Stripe hosts checkout and the customer portal (card changes, cancel, receipts).
@@ -91,6 +95,8 @@
         <a href={BOOK} target="_blank" rel="noopener noreferrer" class="small strong">Book a call →</a>
       </section>
     </div>
+  {:else if error}
+    <p class="error-box">{error}</p>
   {:else}
     <p class="dim">Loading…</p>
   {/if}

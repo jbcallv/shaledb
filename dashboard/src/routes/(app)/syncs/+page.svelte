@@ -10,45 +10,65 @@
   let busy = $state<Record<string, boolean>>({});
   let notes = $state<Record<string, string>>({});
   let runningAll = $state(false);
+  let pageError = $state('');
 
   async function refresh() {
-    [summary, quarantine, destinations] = await Promise.all([api.syncSummary(), api.quarantine(), api.destinations()]);
-    session.quarantined = summary.quarantined;
+    pageError = '';
+    try {
+      [summary, quarantine, destinations] = await Promise.all([api.syncSummary(), api.quarantine(), api.destinations()]);
+      session.quarantined = summary.quarantined;
+    } catch (e) {
+      pageError = (e as Error).message;
+    }
   }
   onMount(refresh);
 
   async function rerun(q: QuarantineItem) {
     busy[q.id] = true;
+    pageError = '';
     try {
       const r = await api.rerun(q.id);
       if (r.ok) await refresh();
       else notes[q.id] = r.reason ?? 'Still failing';
+    } catch (e) {
+      notes[q.id] = (e as Error).message;
     } finally {
       busy[q.id] = false;
     }
   }
   async function runAll() {
     runningAll = true;
+    pageError = '';
     try {
       await api.runAll();
       await refresh();
+    } catch (e) {
+      pageError = (e as Error).message;
     } finally {
       runningAll = false;
     }
   }
   async function runDest(d: Destination) {
     busy[d.id] = true;
+    pageError = '';
     try {
       await api.runDestination(d.id);
       destinations = await api.destinations();
+    } catch (e) {
+      pageError = (e as Error).message;
     } finally {
       busy[d.id] = false;
     }
   }
   async function removeDest(d: Destination) {
     if (!confirm(`Stop syncing to ${d.label}? Data already written stays in your database.`)) return;
-    await api.deleteDestination(d.id);
-    destinations = await api.destinations();
+    pageError = '';
+    try {
+      await api.deleteDestination(d.id);
+      destinations = await api.destinations();
+    } catch (e) {
+      pageError = (e as Error).message;
+    }
   }
   const sched = { manual: 'Manual', hourly: 'Every hour', daily: 'Daily' };
 </script>
@@ -58,6 +78,7 @@
 </PageHeader>
 
 <div class="body">
+  {#if pageError}<p class="error-box">{pageError}</p>{/if}
   <div class="stats">
     <div class="card stat"><span class="dim">Files synced</span><strong>{summary?.files_synced.toLocaleString() ?? '–'}</strong><span class="dim small">across {summary?.source_count ?? 0} folders</span></div>
     <div class="card stat"><span class="dim">Quarantined</span><strong class:warn={(summary?.quarantined ?? 0) > 0}>{summary?.quarantined ?? '–'}</strong><span class="dim small">{(summary?.quarantined ?? 0) > 0 ? 'need a look' : 'all clear'}</span></div>

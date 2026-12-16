@@ -56,6 +56,9 @@ impl RateLimiter {
     fn allow(&self, key: &str, max_hits: usize, window: StdDuration) -> bool {
         let now = Instant::now();
         let mut g = self.buckets.lock().unwrap();
+        if g.len() > 512 {
+            g.retain(|_, q| q.back().is_some_and(|t| now.duration_since(*t) <= window));
+        }
         let q = g.entry(key.to_string()).or_default();
         while let Some(&front) = q.front() {
             if now.duration_since(front) > window {
@@ -209,7 +212,10 @@ async fn dispatch(state: &AppState, req: HttpReq) -> HttpResp {
     let mut me = match authenticate(state, &req).await {
         Ok(Some(m)) => m,
         Ok(None) => return HttpResp::err(401, "Sign in required"),
-        Err(e) => return HttpResp::err(500, &e.to_string()),
+        Err(e) => {
+            eprintln!("[auth] backend error: {e}");
+            return HttpResp::err(500, "Internal authentication error");
+        }
     };
 
     if req.method == "GET" && (sub == "/me" || sub == "/billing") {
@@ -309,6 +315,9 @@ async fn dispatch(state: &AppState, req: HttpReq) -> HttpResp {
             Err(e) => HttpResp::err(500, &e.to_string()),
         },
         ("POST", "/syncs/run") => {
+            if !state.rate.allow(&format!("sync_all:{}", me.workspace.id), 6, StdDuration::from_secs(60)) {
+                return HttpResp::err(429, "Too many sync runs triggered — wait a minute");
+            }
             let cfg = Arc::clone(&state.cfg);
             let store = Arc::clone(&state.store);
             let crypto = Arc::clone(&state.crypto);
@@ -615,10 +624,18 @@ async fn handle_add_source(state: &AppState, me: &Me, req: &HttpReq) -> HttpResp
     if !matches!(body.schedule.as_str(), "manual" | "hourly" | "daily") {
         return HttpResp::err(400, "Invalid schedule");
     }
-    if (!state.cfg.local_mode || shale_connectors::is_remote_uri(&body.uri)) && has_parent_traversal(&body.uri) {
+    let uri = body.uri.trim();
+    if uri.is_empty() || uri.len() > 1024 || uri.chars().any(|c| c.is_control() || matches!(c, '"' | '\'' | '\n' | '\r')) {
+        return HttpResp::err(400, "Invalid source URI");
+    }
+    let name = body.name.trim();
+    if name.is_empty() || name.len() > 160 {
+        return HttpResp::err(400, "Source name must be 1 to 160 characters");
+    }
+    if (!state.cfg.local_mode || shale_connectors::is_remote_uri(uri)) && has_parent_traversal(uri) {
         return HttpResp::err(400, "Source URI cannot contain '..' path segments");
     }
-    let provider = if let Some(p) = provider_for_uri(&body.uri) {
+    let provider = if let Some(p) = provider_for_uri(uri) {
         let Ok(Some(conn)) = state.store.get_connection(&me.workspace.id, &body.connection_id).await else {
             return HttpResp::err(400, "Connection not found in this workspace");
         };
@@ -639,8 +656,8 @@ async fn handle_add_source(state: &AppState, me: &Me, req: &HttpReq) -> HttpResp
         id,
         connection_id: body.connection_id,
         provider,
-        name: body.name.trim().to_string(),
-        uri: body.uri.trim().to_string(),
+        name: name.into(),
+        uri: uri.into(),
         include_subfolders: body.include_subfolders,
         schedule: body.schedule,
         file_count: 0,
@@ -697,6 +714,13 @@ async fn handle_query(state: &AppState, me: &Me, req: &HttpReq) -> HttpResp {
     let Ok(body) = serde_json::from_slice::<QueryReq>(&req.body) else {
         return HttpResp::err(400, "Expected { query }");
     };
+    let trimmed_q = body.query.trim();
+    if trimmed_q.is_empty() {
+        return HttpResp::err(400, "Query cannot be empty");
+    }
+    if body.query.len() > 32_768 {
+        return HttpResp::err(400, "Query exceeds 32 KB size limit");
+    }
     match execute_user_query(&state.cfg, &state.store, &state.crypto, me, &body.query).await {
         Ok(val) => HttpResp::json(200, &val),
         Err(e) => HttpResp::err(400, &e.to_string()),
@@ -753,6 +777,23 @@ struct CreateDestReq {
     schedule: String,
 }
 
+fn is_valid_pg_table(table: &str) -> bool {
+    if table.is_empty() || table.len() > 128 {
+        return false;
+    }
+    let mut parts = table.split('.');
+    let Some(first) = parts.next() else { return false };
+    let rest: Vec<&str> = parts.collect();
+    if rest.len() > 1 {
+        return false;
+    }
+    std::iter::once(first).chain(rest).all(|seg| {
+        let mut chars = seg.chars();
+        chars.next().is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+            && chars.all(|c| c.is_ascii_alphanumeric() || c == '_')
+    })
+}
+
 async fn handle_create_destination(state: &AppState, me: &Me, req: &HttpReq) -> HttpResp {
     let Ok(body) = serde_json::from_slice::<CreateDestReq>(&req.body) else {
         return HttpResp::err(400, "Expected saved_query_id, kind, connection_string, table, mode, schedule");
@@ -765,6 +806,10 @@ async fn handle_create_destination(state: &AppState, me: &Me, req: &HttpReq) -> 
     }
     if !matches!(body.schedule.as_str(), "manual" | "hourly" | "daily") {
         return HttpResp::err(400, "Invalid schedule");
+    }
+    let table = body.table.trim().to_string();
+    if !is_valid_pg_table(&table) {
+        return HttpResp::err(400, "Table name must be 1-128 chars matching [a-zA-Z_][a-zA-Z0-9_.]*");
     }
     let Ok(Some(sq)) = state.store.get_saved_query(&me.workspace.id, &body.saved_query_id).await else {
         return HttpResp::err(400, "Saved query not found");
@@ -783,7 +828,6 @@ async fn handle_create_destination(state: &AppState, me: &Me, req: &HttpReq) -> 
     let Ok(id) = state.crypto.random_id("dst") else {
         return HttpResp::err(500, "ID generation failed");
     };
-    let table = body.table.trim().to_string();
     let dest = Destination {
         id,
         kind: "postgres".into(),
@@ -935,7 +979,7 @@ async fn write_http(
         _ => "Internal Server Error",
     };
     let mut head = format!(
-        "HTTP/1.1 {} {reason}\r\nContent-Length: {}\r\nConnection: close\r\n",
+        "HTTP/1.1 {} {reason}\r\nContent-Length: {}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n",
         resp.status,
         resp.body.len()
     );

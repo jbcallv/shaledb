@@ -2,6 +2,7 @@
   import { onMount } from 'svelte';
   import PageHeader from '$lib/components/PageHeader.svelte';
   import ProviderIcon from '$lib/components/ProviderIcon.svelte';
+  import ShaleEditor from '$lib/components/ShaleEditor.svelte';
   import { api, type QueryResult, type SavedQuery, type Source, type Destination } from '$lib/api';
 
   type Mode = 'STRICT' | 'SEMANTIC' | 'QUARANTINE';
@@ -15,8 +16,9 @@
   let result = $state<QueryResult | null>(null);
   let error = $state('');
   let running = $state(false);
+  let saving = $state(false);
   let savedMsg = $state('');
-  let editor: HTMLTextAreaElement | undefined = $state();
+  let editor: ShaleEditor | undefined = $state();
 
   // "Send to Postgres" dialog
   let dialog: HTMLDialogElement | undefined = $state();
@@ -29,9 +31,13 @@
   );
 
   onMount(async () => {
-    [sources, saved] = await Promise.all([api.sources(), api.savedQueries()]);
-    if (saved[0]) load(saved[0]);
-    else text = sources[0] ? `FROM source("${sources[0].uri}")\nMODE STRICT\nEXTRACT *\nLIMIT 100` : '';
+    try {
+      [sources, saved] = await Promise.all([api.sources(), api.savedQueries()]);
+      if (saved[0]) load(saved[0]);
+      else text = sources[0] ? `FROM source("${sources[0].uri}")\nMODE STRICT\nEXTRACT *\nLIMIT 100` : '';
+    } catch (e) {
+      error = (e as Error).message;
+    }
   });
 
   function load(q: SavedQuery) {
@@ -51,6 +57,10 @@
   function setMode(m: Mode) {
     if (/^\s*MODE\s+\w+/im.test(text)) text = text.replace(/^(\s*MODE\s+)\w+/im, `$1${m}`);
     else text = text.replace(/^(\s*FROM[^\n]*)/i, `$1\nMODE ${m}`);
+  }
+
+  function isSourceActive(uri: string): boolean {
+    return text.includes(`"${uri}"`) || text.includes(`'${uri}'`);
   }
 
   function insertSource(s: Source) {
@@ -74,18 +84,22 @@
     }
   }
 
-  async function save() {
-    const q = await api.saveQuery(name.trim() || 'untitled', text, current?.id);
-    current = q;
-    saved = await api.savedQueries();
-    savedMsg = 'Saved';
-    setTimeout(() => (savedMsg = ''), 1500);
-  }
-
-  function onKey(e: KeyboardEvent) {
-    if ((e.metaKey || e.ctrlKey) && e.key === 'Enter') {
-      e.preventDefault();
-      run();
+  async function save(): Promise<boolean> {
+    if (saving) return false;
+    saving = true;
+    error = '';
+    try {
+      const q = await api.saveQuery(name.trim() || 'untitled', text, current?.id);
+      current = q;
+      saved = await api.savedQueries();
+      savedMsg = 'Saved';
+      setTimeout(() => (savedMsg = ''), 1500);
+      return true;
+    } catch (e) {
+      error = (e as Error).message;
+      return false;
+    } finally {
+      saving = false;
     }
   }
 
@@ -115,7 +129,7 @@
 
   async function openDest() {
     destError = '';
-    if (!current) await save();
+    if (!current && !(await save())) return;
     dest.table = dest.table || name.replace(/\W+/g, '_');
     dialog?.showModal();
   }
@@ -151,7 +165,7 @@
   <section class="card sources" aria-label="Sources">
     <p class="eyebrow">Sources</p>
     {#each sources as s}
-      <button class="src" class:on={text.includes(s.uri)} onclick={() => insertSource(s)} title="Use this source">
+      <button class="src" class:on={isSourceActive(s.uri)} onclick={() => insertSource(s)} title="Use this source">
         <ProviderIcon provider={s.provider} size={26} />
         <span class="src-text"><span>{s.name}</span><span class="mono dim">{s.uri} · {s.file_count}</span></span>
       </button>
@@ -171,12 +185,12 @@
               <button role="tab" aria-selected={mode === m} class:on={mode === m} onclick={() => setMode(m)}>{label}</button>
             {/each}
           </div>
-          <button class="btn btn-ghost btn-sm" onclick={save}>{savedMsg || 'Save'}</button>
+          <button class="btn btn-ghost btn-sm" onclick={save} disabled={saving}>{saving ? 'Saving…' : (savedMsg || 'Save')}</button>
           <button class="btn" onclick={run} disabled={running}>{running ? 'Running…' : 'Run'} <span class="mono kbd">⌘↵</span></button>
         </div>
       </div>
       <label class="sr" for="q">ShaleQL query</label>
-      <textarea id="q" class="mono" bind:this={editor} bind:value={text} onkeydown={onKey} spellcheck="false" rows="7"></textarea>
+      <ShaleEditor id="q" bind:this={editor} bind:value={text} onrun={run} />
     </section>
 
     {#if error}
@@ -260,15 +274,17 @@
   .small { font-size: 13px; }
   .work { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
   .editor, .results { overflow: hidden; }
-  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); }
+  .editor { transition: border-color 0.15s ease; }
+  .editor:focus-within { border-color: rgba(240, 163, 94, 0.5); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
   .bar-r { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .name { background: transparent; border: 0; color: var(--muted); font-size: 13px; outline: none; min-width: 0; width: 220px; }
-  .name:focus { color: var(--text); }
+  .name { background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 5px 8px; margin-left: -8px; color: var(--text); font-size: 13px; outline: none; min-width: 0; width: 220px; transition: border-color 0.12s ease, background-color 0.12s ease; }
+  .name:hover { background: var(--raised); }
+  .name:focus { color: var(--text); border-color: rgba(240, 163, 94, 0.45); background: var(--bg); }
   .seg { display: flex; gap: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 3px; }
-  .seg button { border: 0; border-radius: 6px; padding: 0 12px; min-height: 32px; font: 500 13px var(--sans); background: transparent; color: var(--dim); cursor: pointer; }
+  .seg button { border: 0; border-radius: 6px; padding: 0 12px; min-height: 30px; font: 500 13px var(--sans); background: transparent; color: var(--dim); cursor: pointer; }
   .seg button.on { background: var(--border); color: var(--text); }
-  .kbd { font-size: 11px; opacity: 0.7; }
-  textarea { display: block; width: 100%; border: 0; resize: vertical; background: transparent; color: #d5d8dc; font-size: 14px; line-height: 1.75; padding: 16px 18px; outline: none; min-height: 170px; }
+  .kbd { font-size: 11px; opacity: 0.75; }
   .stats { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 13px; color: var(--muted); }
   .ok { color: var(--ok); }
   .prov { color: var(--dim); font-size: 12px; }

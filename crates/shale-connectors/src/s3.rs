@@ -8,6 +8,29 @@ use shale_types::{Result, ShaleError};
 use std::fs::{self, File};
 use std::io;
 use std::path::{Path, PathBuf};
+use std::sync::OnceLock;
+use std::time::Duration;
+
+fn s3_agent() -> &'static ureq::Agent {
+    static AGENT: OnceLock<ureq::Agent> = OnceLock::new();
+    AGENT.get_or_init(|| {
+        ureq::Agent::config_builder()
+            .timeout_global(Some(Duration::from_secs(30)))
+            .build()
+            .into()
+    })
+}
+
+fn validate_s3_label(val: &str, kind: &str, max_len: usize) -> Result<()> {
+    let ok = !val.is_empty()
+        && val.len() <= max_len
+        && val.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-' || (kind == "bucket" && b == b'.'))
+        && !val.contains("..");
+    if !ok {
+        return Err(ShaleError::Connector(format!("invalid S3 {kind}: '{val}'")));
+    }
+    Ok(())
+}
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq, Eq)]
 pub struct S3Auth {
@@ -38,6 +61,9 @@ pub fn sts_assume_role(
     role_arn: &str,
     external_id: &str,
 ) -> Result<S3Auth> {
+    if !region.is_empty() {
+        validate_s3_label(region, "region", 32)?;
+    }
     let host = if region.is_empty() {
         "sts.amazonaws.com".to_string()
     } else {
@@ -56,7 +82,7 @@ pub fn sts_assume_role(
         region: if region.is_empty() { "us-east-1".into() } else { region.into() },
     };
     let headers = sign_aws_request(&auth_stub, "sts", "GET", &host, "/", &query);
-    let mut req = ureq::get(&url);
+    let mut req = s3_agent().get(&url);
     for (k, v) in &headers {
         req = req.header(k, v);
     }
@@ -104,6 +130,8 @@ pub fn parse_sts_xml(xml: &str, region: &str) -> Result<S3Auth> {
 }
 
 pub fn list_s3_objects(s3: &S3Auth, bucket: &str, prefix: &str) -> Result<Vec<S3Object>> {
+    validate_s3_label(bucket, "bucket", 63)?;
+    validate_s3_label(&s3.region, "region", 32)?;
     let host = format!("{bucket}.s3.{}.amazonaws.com", s3.region);
     let mut out = Vec::new();
     let mut token: Option<String> = None;
@@ -133,6 +161,7 @@ pub fn list_s3_objects(s3: &S3Auth, bucket: &str, prefix: &str) -> Result<Vec<S3
 }
 
 pub fn browse_s3(s3: &S3Auth, parent: Option<&str>) -> Result<Vec<S3BrowseEntry>> {
+    validate_s3_label(&s3.region, "region", 32)?;
     let Some(p) = parent.filter(|s| !s.is_empty()) else {
         let host = format!("s3.{}.amazonaws.com", s3.region);
         let xml = s3_get_string(s3, &host, "/", "")?;
@@ -143,6 +172,7 @@ pub fn browse_s3(s3: &S3Auth, parent: Option<&str>) -> Result<Vec<S3BrowseEntry>
         Some((b, pre)) => (b, pre),
         None => (p, ""),
     };
+    validate_s3_label(bucket, "bucket", 63)?;
     let host = format!("{bucket}.s3.{}.amazonaws.com", s3.region);
     let mut params = vec![
         ("delimiter", pct_encode("/")),
@@ -158,11 +188,13 @@ pub fn browse_s3(s3: &S3Auth, parent: Option<&str>) -> Result<Vec<S3BrowseEntry>
     parse_common_prefixes_xml(bucket, &xml)
 }
 
-pub fn download_s3_object(s3: &S3Auth, bucket: &str, key: &str, etag: &str, out_dir: &Path) -> Result<()> {
+pub fn download_s3_object(s3: &S3Auth, bucket: &str, key: &str, etag: &str, out_dir: &Path) -> Result<PathBuf> {
+    validate_s3_label(bucket, "bucket", 63)?;
+    validate_s3_label(&s3.region, "region", 32)?;
     let rel = sanitize_rel_path(key);
     let dest = out_dir.join(rel);
     if dest.exists() && is_etag_fresh(&dest, Some(etag)) {
-        return Ok(());
+        return Ok(dest);
     }
     if let Some(p) = dest.parent() {
         fs::create_dir_all(p)?;
@@ -171,7 +203,7 @@ pub fn download_s3_object(s3: &S3Auth, bucket: &str, key: &str, etag: &str, out_
     let path = encode_uri_path(key);
     let headers = sign_aws_request(s3, "s3", "GET", &host, &path, "");
     let url = format!("https://{host}{path}");
-    let mut req = ureq::get(&url);
+    let mut req = s3_agent().get(&url);
     for (k, v) in &headers {
         req = req.header(k, v);
     }
@@ -188,7 +220,7 @@ pub fn download_s3_object(s3: &S3Auth, bucket: &str, key: &str, etag: &str, out_
     if !etag.is_empty() {
         let _ = fs::write(etag_path(&dest), etag);
     }
-    Ok(())
+    Ok(dest)
 }
 
 fn s3_get_string(s3: &S3Auth, host: &str, path: &str, query: &str) -> Result<String> {
@@ -198,7 +230,7 @@ fn s3_get_string(s3: &S3Auth, host: &str, path: &str, query: &str) -> Result<Str
     } else {
         format!("https://{host}{path}?{query}")
     };
-    let mut req = ureq::get(&url);
+    let mut req = s3_agent().get(&url);
     for (k, v) in &headers {
         req = req.header(k, v);
     }

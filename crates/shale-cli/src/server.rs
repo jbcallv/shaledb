@@ -4,8 +4,8 @@ use crate::OutputFormat;
 use serde::Deserialize;
 use serde_json::{json, Value};
 use shale_connectors::{
-    discover_entries, hash_file, is_remote_uri, read_sheets, resolve_remote_entries, template_signature,
-    CloudAuth, S3Auth, SourceFile, SourceFormat,
+    discover_dir_entries, discover_entries, hash_file, is_remote_uri, read_sheets,
+    resolve_remote_entries, template_signature, CloudAuth, S3Auth, SourceFile, SourceFormat,
 };
 use shale_engine::ShaleEngine;
 use shale_synthesizer::{StructuralSynthesizer, Synthesizer};
@@ -14,8 +14,12 @@ use shale_verifier::verify_and_extract;
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, RwLock};
+use std::time::Duration as StdDuration;
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
+
+const MAX_ENGINE_HEADER_BYTES: usize = 32 * 1024;
+const MAX_ENGINE_BODY_BYTES: usize = 4 * 1024 * 1024;
 
 #[derive(Deserialize)]
 struct QueryPayload {
@@ -110,7 +114,10 @@ pub async fn serve_listener(cache_dir: &Path, listener: TcpListener, cloud_only:
 }
 
 async fn handle_conn(mut stream: TcpStream, pool: Arc<EnginePool>) -> Result<()> {
-    let (head, body) = read_http_request(&mut stream).await?;
+    let Ok(res) = tokio::time::timeout(StdDuration::from_secs(15), read_http_request(&mut stream)).await else {
+        return Ok(());
+    };
+    let (head, body) = res?;
     if head.is_empty() {
         return Ok(());
     }
@@ -242,15 +249,21 @@ async fn handle_conn(mut stream: TcpStream, pool: Arc<EnginePool>) -> Result<()>
     write_json(&mut stream, 404, &json!({"error": "unknown route"}).to_string()).await
 }
 
+fn discover_local_or_remote(pattern: &str, cache_root: &Path, auth: &CloudAuth) -> Result<Vec<shale_connectors::FileEntry>> {
+    if is_remote_uri(pattern) {
+        resolve_remote_entries(pattern, cache_root, auth)
+    } else if Path::new(pattern).is_dir() {
+        discover_dir_entries(Path::new(pattern))
+    } else {
+        discover_entries(pattern)
+    }
+}
+
 fn inspect_json(engine: &ShaleEngine, pattern: &str, auth: &CloudAuth, cloud_only: bool) -> Result<Value> {
     if cloud_only && !is_remote_uri(pattern) {
         return Err(ShaleError::Engine("local paths disabled in hosted mode".into()));
     }
-    let entries = if is_remote_uri(pattern) {
-        resolve_remote_entries(pattern, engine.cache_root(), auth)?
-    } else {
-        discover_entries(pattern)?
-    };
+    let entries = discover_local_or_remote(pattern, engine.cache_root(), auth)?;
     let mut files = Vec::new();
     for entry in entries {
         let hash = if entry.format == SourceFormat::Postgres {
@@ -293,14 +306,14 @@ fn verify_json(engine: &ShaleEngine, pattern: &str, schema_str: &str, auth: &Clo
         return Err(ShaleError::Engine("local paths disabled in hosted mode".into()));
     }
     let schema = parse_cli_schema(schema_str)?;
-    let entries = if is_remote_uri(pattern) {
-        resolve_remote_entries(pattern, engine.cache_root(), auth)?
-    } else {
-        discover_entries(pattern)?
-    };
+    let entries = discover_local_or_remote(pattern, engine.cache_root(), auth)?;
     let mut reports = Vec::new();
     for entry in entries {
-        let hash = hash_file(&entry.path)?;
+        let hash = if entry.format == SourceFormat::Postgres {
+            blake3::hash(entry.path.to_string_lossy().as_bytes()).to_hex().to_string()
+        } else {
+            hash_file(&entry.path)?
+        };
         let src = SourceFile { path: entry.path, format: entry.format, content_hash: hash };
         for sheet in read_sheets(&src)? {
             if sheet.rows.is_empty() {
@@ -339,6 +352,9 @@ async fn read_http_request(stream: &mut TcpStream) -> Result<(String, String)> {
             break;
         }
         buf.extend_from_slice(&tmp[..n]);
+        if buf.len() > MAX_ENGINE_HEADER_BYTES {
+            return Err(ShaleError::Engine("request headers too large".into()));
+        }
         header_end = buf.windows(4).position(|w| w == b"\r\n\r\n");
     }
     let Some(hend) = header_end else { return Ok((String::new(), String::new())) };
@@ -349,7 +365,8 @@ async fn read_http_request(stream: &mut TcpStream) -> Result<(String, String)> {
             let (k, v) = l.split_once(':')?;
             k.trim().eq_ignore_ascii_case("content-length").then(|| v.trim().parse::<usize>().ok()).flatten()
         })
-        .unwrap_or(0);
+        .unwrap_or(0)
+        .min(MAX_ENGINE_BODY_BYTES);
 
     let body_start = hend + 4;
     while buf.len() < body_start + content_len {

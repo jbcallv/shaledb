@@ -18,6 +18,7 @@
   let connections = $state<Connection[]>([]);
   let sources = $state<Source[]>([]);
   let loading = $state(true);
+  let pageError = $state('');
 
   // Folder picker drawer
   let picking = $state<Connection | null>(null);
@@ -41,8 +42,14 @@
   let copied = $state('');
 
   async function refresh() {
-    [connections, sources] = await Promise.all([api.connections(), api.sources()]);
-    loading = false;
+    pageError = '';
+    try {
+      [connections, sources] = await Promise.all([api.connections(), api.sources()]);
+    } catch (e) {
+      pageError = (e as Error).message;
+    } finally {
+      loading = false;
+    }
   }
   onMount(refresh);
 
@@ -67,10 +74,15 @@
   }
 
   async function connect(p: Provider) {
+    pageError = '';
     if (p === 's3') {
       s3Error = '';
-      s3 = await api.s3Setup();
-      s3Dialog?.showModal();
+      try {
+        s3 = await api.s3Setup();
+        s3Dialog?.showModal();
+      } catch (e) {
+        pageError = (e as Error).message;
+      }
       return;
     }
     // Google Drive, Dropbox and GCS go through the backend's OAuth flow and come back to this page.
@@ -79,8 +91,13 @@
 
   async function disconnect(c: Connection) {
     if (!confirm(`Disconnect ${providerName[c.provider]}? Its ${countFor(c)} folder(s) will stop syncing.`)) return;
-    await api.deleteConnection(c.id);
-    await refresh();
+    pageError = '';
+    try {
+      await api.deleteConnection(c.id);
+      await refresh();
+    } catch (e) {
+      pageError = (e as Error).message;
+    }
   }
 
   async function openPicker(c: Connection) {
@@ -99,12 +116,24 @@
   async function openFolder(it: BrowseItem) {
     crumbs = [...crumbs, { id: it.id, name: it.name }];
     chosen = null;
-    items = await api.browse(picking!.id, it.id);
+    pickError = '';
+    try {
+      items = await api.browse(picking!.id, it.id);
+    } catch (e) {
+      items = [];
+      pickError = (e as Error).message;
+    }
   }
   async function goCrumb(i: number) {
     crumbs = crumbs.slice(0, i + 1);
     chosen = null;
-    items = await api.browse(picking!.id, crumbs[i].id);
+    pickError = '';
+    try {
+      items = await api.browse(picking!.id, crumbs[i].id);
+    } catch (e) {
+      items = [];
+      pickError = (e as Error).message;
+    }
   }
   function choose(it: BrowseItem) {
     chosen = it;
@@ -126,8 +155,13 @@
   }
   async function removeSource(s: Source) {
     if (!confirm(`Remove "${s.name}"? Its cached data is deleted. Your files are not touched.`)) return;
-    await api.deleteSource(s.id);
-    await refresh();
+    pageError = '';
+    try {
+      await api.deleteSource(s.id);
+      await refresh();
+    } catch (e) {
+      pageError = (e as Error).message;
+    }
   }
 
   async function saveS3(e: SubmitEvent) {
@@ -155,6 +189,7 @@
 
 <div class="body">
   <div class="main">
+    {#if pageError}<p class="error-box">{pageError}</p>{/if}
     <div class="cards">
       {#each providers as p}
         {@const c = connFor(p.id)}

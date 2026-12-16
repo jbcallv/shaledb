@@ -378,3 +378,56 @@ async fn stale_subscription_delete_does_not_lock_out_active_workspace() {
 
     assert_eq!(state.store.get_workspace_subscription_id("w1").await.unwrap().as_deref(), Some("sub_active_new"));
 }
+
+#[tokio::test]
+async fn router_validates_queries_sources_and_pg_table_identifiers() {
+    let dir = tempdir().unwrap();
+    let cfg = CloudConfig::from_env(dir.path().to_path_buf(), "http://127.0.0.1:18080".into(), true);
+    let crypto = Crypto::from_config(
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "000102030405060708090a0b0c0d0e0f",
+        dir.path(),
+        true,
+    )
+    .unwrap();
+    let store = CloudStore::open(None, dir.path()).await.unwrap();
+    let state = AppState::new(cfg, store, crypto);
+
+    // Empty and >32KB queries rejected before touching the engine.
+    let (st, _) = dispatch_test(&state, "POST", "/api/query", None, br#"{"query":"   "}"#).await;
+    assert_eq!(st, 400);
+    let huge = json!({ "query": "a".repeat(33_000) }).to_string();
+    let (st, _) = dispatch_test(&state, "POST", "/api/query", None, huge.as_bytes()).await;
+    assert_eq!(st, 400);
+
+    // Malformed source URI (quotes/control chars) rejected cleanly.
+    let (st, _) = dispatch_test(
+        &state,
+        "POST",
+        "/api/sources",
+        None,
+        br#"{"connection_id":"local","uri":"./bad\") INTO","name":"bad","include_subfolders":true,"schedule":"hourly"}"#,
+    )
+    .await;
+    assert_eq!(st, 400);
+
+    // Malformed Postgres destination table identifier rejected before connecting.
+    let sq = serde_json::to_vec(&json!({ "name": "q1", "query": "FROM source(\"./a.xlsx\") EXTRACT *" })).unwrap();
+    let (st, sq_res) = dispatch_test(&state, "POST", "/api/saved-queries", None, &sq).await;
+    assert_eq!(st, 200);
+    let sq_id = sq_res["id"].as_str().unwrap();
+
+    for bad_tbl in ["", "fin.inv; DROP TABLE x", "bad\"table", "1starts_num", "a.b.c"] {
+        let body = serde_json::to_vec(&json!({
+            "saved_query_id": sq_id,
+            "kind": "postgres",
+            "connection_string": "postgres://u:p@localhost:5432/db",
+            "table": bad_tbl,
+            "mode": "sync",
+            "schedule": "hourly"
+        }))
+        .unwrap();
+        let (st, _) = dispatch_test(&state, "POST", "/api/destinations", None, &body).await;
+        assert_eq!(st, 400, "expected 400 for bad table {bad_tbl:?}");
+    }
+}

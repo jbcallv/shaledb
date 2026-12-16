@@ -1,0 +1,10 @@
+[package]
+name = "shale-verifier"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+shale-connectors = { path = "../shale-connectors" }
+shale-synthesizer = { path = "../shale-synthesizer" }
+shale-types = { path = "../shale-types" }

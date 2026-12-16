@@ -1,0 +1,15 @@
+[package]
+name = "shale-synthesizer"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+shale-connectors = { path = "../shale-connectors" }
+shale-types = { path = "../shale-types" }
+ureq.workspace = true
+
+[dev-dependencies]
+rust_xlsxwriter.workspace = true
+tempfile = "3.14"

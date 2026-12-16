@@ -1,0 +1,7 @@
+[package]
+name = "shale-lang"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+shale-types = { path = "../shale-types" }

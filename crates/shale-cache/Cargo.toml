@@ -1,0 +1,17 @@
+[package]
+name = "shale-cache"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+blake3.workspace = true
+datafusion.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shale-synthesizer = { path = "../shale-synthesizer" }
+shale-types = { path = "../shale-types" }
+shale-verifier = { path = "../shale-verifier" }
+
+[dev-dependencies]
+shale-connectors = { path = "../shale-connectors" }
+tempfile = "3.14"

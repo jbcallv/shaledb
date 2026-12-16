@@ -1,0 +1,23 @@
+[package]
+name = "shale-engine"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+datafusion.workspace = true
+shale-cache = { path = "../shale-cache" }
+shale-connectors = { path = "../shale-connectors" }
+shale-lang = { path = "../shale-lang" }
+shale-synthesizer = { path = "../shale-synthesizer" }
+shale-types = { path = "../shale-types" }
+shale-verifier = { path = "../shale-verifier" }
+tokio.workspace = true
+
+[dev-dependencies]
+criterion.workspace = true
+rust_xlsxwriter.workspace = true
+tempfile = "3.14"
+
+[[bench]]
+name = "engine_bench"
+harness = false

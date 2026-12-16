@@ -1,0 +1,17 @@
+[package]
+name = "shale-connectors"
+version.workspace = true
+edition.workspace = true
+
+[dependencies]
+blake3.workspace = true
+calamine.workspace = true
+csv.workspace = true
+glob.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shale-types = { path = "../shale-types" }
+
+[dev-dependencies]
+rust_xlsxwriter.workspace = true
+tempfile = "3.14"

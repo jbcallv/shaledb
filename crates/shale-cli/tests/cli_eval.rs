@@ -1,0 +1,47 @@
+use rust_xlsxwriter::Workbook;
+use std::path::Path;
+use std::process::Command;
+use tempfile::tempdir;
+
+fn make_sample(path: &Path) {
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet();
+    ws.write_string(0, 0, "HEADER BANNER").unwrap();
+    ws.write_string(2, 0, "Vendor").unwrap();
+    ws.write_string(2, 1, "Amount").unwrap();
+    ws.write_string(3, 0, "Acme").unwrap();
+    ws.write_number(3, 1, 420.5).unwrap();
+    ws.write_string(4, 0, "Grand Total").unwrap();
+    ws.write_number(4, 1, 420.5).unwrap();
+    wb.save(path).unwrap();
+}
+
+#[test]
+fn cli_verify_inspect_and_query_json() {
+    let dir = tempdir().unwrap();
+    let xlsx = dir.path().join("sample.xlsx");
+    let cache = dir.path().join("cache");
+    make_sample(&xlsx);
+
+    let bin = env!("CARGO_BIN_EXE_shale");
+
+    let verify_out = Command::new(bin)
+        .args(["verify", xlsx.to_str().unwrap(), "--schema", "vendor:STRING,amount:CURRENCY"])
+        .output()
+        .unwrap();
+    assert!(verify_out.status.success(), "{}", String::from_utf8_lossy(&verify_out.stderr));
+    assert!(String::from_utf8_lossy(&verify_out.stdout).contains("PASS"));
+
+    let query = format!(
+        "FROM source(\"{}\") AS s EXTRACT {{ vendor: STRING, amount: CURRENCY }}",
+        xlsx.display()
+    );
+    let q_out = Command::new(bin)
+        .args(["--cache-dir", cache.to_str().unwrap(), "query", &query, "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(q_out.status.success(), "{}", String::from_utf8_lossy(&q_out.stderr));
+    let stdout = String::from_utf8_lossy(&q_out.stdout);
+    assert!(stdout.contains("Acme"));
+    assert!(stdout.contains("420.5"));
+}

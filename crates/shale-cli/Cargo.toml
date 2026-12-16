@@ -1,0 +1,24 @@
+[package]
+name = "shale-cli"
+version.workspace = true
+edition.workspace = true
+
+[[bin]]
+name = "shale"
+path = "src/main.rs"
+
+[dependencies]
+clap.workspace = true
+datafusion.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shale-connectors = { path = "../shale-connectors" }
+shale-engine = { path = "../shale-engine" }
+shale-synthesizer = { path = "../shale-synthesizer" }
+shale-types = { path = "../shale-types" }
+shale-verifier = { path = "../shale-verifier" }
+tokio.workspace = true
+
+[dev-dependencies]
+rust_xlsxwriter.workspace = true
+tempfile = "3.14"

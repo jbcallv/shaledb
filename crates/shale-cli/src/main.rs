@@ -52,6 +52,16 @@ enum Command {
     Serve {
         #[arg(long, default_value = "127.0.0.1:8080")]
         addr: String,
+        #[arg(long, default_value_t = false)]
+        cloud_only: bool,
+    },
+    Cloud {
+        #[arg(long, default_value = "0.0.0.0:8787")]
+        addr: String,
+        #[arg(long)]
+        engine_url: Option<String>,
+        #[arg(long, default_value_t = false)]
+        local: bool,
     },
     Mcp,
 }
@@ -65,7 +75,8 @@ async fn main() -> ExitCode {
         Command::Inspect { pattern } => commands::run_inspect(&pattern),
         Command::Schemas { pattern, format } => commands::run_schemas(&cli.cache_dir, &pattern, format),
         Command::Verify { pattern, schema } => commands::run_verify(&pattern, &schema),
-        Command::Serve { addr } => server::serve_http(&cli.cache_dir, &addr).await,
+        Command::Serve { addr, cloud_only } => server::serve_http(&cli.cache_dir, &addr, cloud_only).await,
+        Command::Cloud { addr, engine_url, local } => run_cloud(&cli.cache_dir, &addr, engine_url, local).await,
         Command::Mcp => mcp::serve(&cli.cache_dir).await,
     };
 
@@ -76,4 +87,48 @@ async fn main() -> ExitCode {
             ExitCode::FAILURE
         }
     }
+}
+
+async fn run_cloud(
+    cache_dir: &std::path::Path,
+    addr: &str,
+    engine_url: Option<String>,
+    local: bool,
+) -> shale_types::Result<()> {
+    let resolved_addr = if addr == "0.0.0.0:8787" {
+        std::env::var("CLOUD_ADDR")
+            .ok()
+            .filter(|a| !a.trim().is_empty())
+            .or_else(|| {
+                std::env::var("PORT")
+                    .ok()
+                    .filter(|p| !p.trim().is_empty())
+                    .map(|p| format!("0.0.0.0:{p}"))
+            })
+            .unwrap_or_else(|| addr.to_string())
+    } else {
+        addr.to_string()
+    };
+
+    let env_engine = engine_url.or_else(|| std::env::var("SHALE_ENGINE_URL").ok().filter(|u| !u.trim().is_empty()));
+    let resolved_engine = match env_engine {
+        Some(u) => u,
+        None if local => {
+            let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
+            let bound = listener.local_addr()?;
+            let dir = cache_dir.to_path_buf();
+            tokio::spawn(async move {
+                let _ = server::serve_listener(&dir, listener, false).await;
+            });
+            format!("http://{bound}")
+        }
+        None => "http://127.0.0.1:8080".into(),
+    };
+
+    let cfg = shale_cloud::config::CloudConfig::from_env(
+        cache_dir.to_path_buf(),
+        resolved_engine,
+        local,
+    );
+    shale_cloud::serve_cloud(cfg, &resolved_addr).await
 }

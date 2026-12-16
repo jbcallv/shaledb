@@ -1,0 +1,476 @@
+use crate::config::CloudConfig;
+use crate::crypto::Crypto;
+use crate::models::{Destination, Me, QuarantineItem, Source};
+use crate::oauth::fresh_cloud_auth;
+use crate::store::CloudStore;
+use chrono::{DateTime, Duration, Utc};
+use serde_json::{json, Value as JsonVal};
+use shale_connectors::{is_remote_uri, CloudAuth};
+use shale_lang::{parse_query, QueryAst, SourceTarget};
+use shale_types::{Result, ShaleError};
+use std::collections::BTreeSet;
+use std::fs;
+use std::path::Path;
+use std::sync::Arc;
+use std::time::Duration as StdDuration;
+
+pub fn validate_query_sources(query: &str, sources: &[Source], local_mode: bool) -> Result<(Vec<&'static str>, bool)> {
+    let ast = parse_query(query)?;
+    let mut uris = Vec::new();
+    collect_uris(&ast, &mut uris);
+
+    let mut providers = BTreeSet::new();
+    for uri in &uris {
+        let lower = uri.to_ascii_lowercase();
+        if lower.starts_with("postgres://") || lower.starts_with("postgresql://") {
+            return Err(ShaleError::Engine(
+                "postgres:// cannot be queried as a source directly; use it in INTO postgres(...)".into(),
+            ));
+        }
+        if is_remote_uri(uri) {
+            if let Some(p) = provider_for_uri(uri) {
+                if !uri_matches_sources(uri, sources) {
+                    return Err(ShaleError::Engine(format!(
+                        "Source '{uri}' is not in this workspace's connected sources"
+                    )));
+                }
+                providers.insert(p);
+            } else if !local_mode {
+                return Err(ShaleError::Engine(format!("Unsupported URI scheme in '{uri}'")));
+            }
+        } else if !local_mode {
+            return Err(ShaleError::Engine(format!(
+                "Local paths are disabled in hosted mode: '{uri}'"
+            )));
+        }
+    }
+    Ok((providers.into_iter().collect(), ast.into_sink.is_some()))
+}
+
+fn collect_uris(ast: &QueryAst, out: &mut Vec<String>) {
+    for cte in &ast.ctes {
+        collect_uris(&cte.query, out);
+    }
+    if let SourceTarget::Uri(u) = &ast.source.target {
+        out.push(u.clone());
+    }
+    for j in &ast.joins {
+        if let SourceTarget::Uri(u) = &j.source.target {
+            out.push(u.clone());
+        }
+    }
+}
+
+pub fn provider_for_uri(uri: &str) -> Option<&'static str> {
+    if uri.starts_with("gdrive://") {
+        Some("gdrive")
+    } else if uri.starts_with("dropbox://") {
+        Some("dropbox")
+    } else if uri.starts_with("gs://") {
+        Some("gcs")
+    } else if uri.starts_with("s3://") {
+        Some("s3")
+    } else {
+        None
+    }
+}
+
+fn uri_matches_sources(uri: &str, sources: &[Source]) -> bool {
+    let req = clean_uri(uri);
+    sources.iter().any(|s| {
+        let root = clean_uri(&s.uri);
+        if req == root {
+            return true;
+        }
+        if !s.include_subfolders {
+            return false;
+        }
+        if req.starts_with("gdrive://") {
+            false
+        } else {
+            req.starts_with(&format!("{root}/"))
+        }
+    })
+}
+
+fn clean_uri(u: &str) -> String {
+    let mut s = u.trim().to_string();
+    for suffix in ["/**", "/*"] {
+        if s.ends_with(suffix) {
+            s.truncate(s.len() - suffix.len());
+        }
+    }
+    s.trim_end_matches('/').to_string()
+}
+
+pub async fn execute_user_query(
+    cfg: &CloudConfig,
+    store: &CloudStore,
+    crypto: &Crypto,
+    me: &Me,
+    query: &str,
+) -> Result<JsonVal> {
+    let sources = store.list_sources(&me.workspace.id).await?;
+    let (providers, has_sink) = validate_query_sources(query, &sources, cfg.local_mode)?;
+    let auth = fresh_cloud_auth(
+        cfg,
+        store,
+        crypto,
+        &me.workspace.id,
+        &me.workspace.s3_external_id,
+        &providers,
+    )
+    .await?;
+
+    let val = post_engine_query(cfg, &me.workspace.id, query, &auth).await?;
+
+    if !has_sink {
+        let row_count = val.get("rows").and_then(|v| v.as_array()).map(|a| a.len()).unwrap_or(0);
+        if row_count > 10_000 {
+            return Err(ShaleError::Engine(format!(
+                "Query returned {row_count} rows, exceeding the 10,000-row browser limit — add LIMIT or INTO postgres(...)"
+            )));
+        }
+    }
+
+    let _ = store.record_usage(&me.workspace.id, "query", 1).await;
+    let scanned = val
+        .get("stats")
+        .and_then(|s| s.get("files_scanned"))
+        .and_then(|v| v.as_i64())
+        .unwrap_or(0);
+    if scanned > 0 {
+        let _ = store.record_usage(&me.workspace.id, "file_processed", scanned).await;
+    }
+
+    record_quarantined_from_result(store, crypto, &me.workspace.id, &sources, &val).await;
+    Ok(val)
+}
+
+async fn post_engine_query(
+    cfg: &CloudConfig,
+    ws_id: &str,
+    query: &str,
+    auth: &CloudAuth,
+) -> Result<JsonVal> {
+    let url = format!("{}/query", cfg.engine_url.trim_end_matches('/'));
+    let payload = json!({
+        "query": query,
+        "workspace": ws_id,
+        "gdrive_token": auth.gdrive_token,
+        "dropbox_token": auth.dropbox_token,
+        "gcs_token": auth.gcs_token,
+        "s3_auth": auth.s3_auth,
+    });
+    let fut = tokio::task::spawn_blocking(move || -> Result<(u16, JsonVal)> {
+        let resp = ureq::post(&url)
+            .config()
+            .http_status_as_error(false)
+            .build()
+            .send_json(&payload)
+            .map_err(|e| ShaleError::Engine(format!("Engine connection failed: {e}")))?;
+        let status = resp.status().as_u16();
+        let mut r = resp;
+        let val: JsonVal = r
+            .body_mut()
+            .read_json()
+            .unwrap_or_else(|e| json!({"error": e.to_string()}));
+        Ok((status, val))
+    });
+
+    let (status, val) = tokio::time::timeout(StdDuration::from_secs(60), fut)
+        .await
+        .map_err(|_| ShaleError::Engine("Query timed out after 60s".into()))?
+        .map_err(|e| ShaleError::Engine(e.to_string()))??;
+
+    if status >= 400 {
+        let msg = val
+            .get("error")
+            .and_then(|v| v.as_str())
+            .unwrap_or("Engine query failed");
+        return Err(ShaleError::Engine(msg.into()));
+    }
+    Ok(val)
+}
+
+pub async fn sync_workspace_source(
+    cfg: &CloudConfig,
+    store: &CloudStore,
+    crypto: &Crypto,
+    ws_id: &str,
+    external_id: &str,
+    src: &Source,
+) -> Result<()> {
+    let mut providers = Vec::new();
+    if let Some(p) = provider_for_uri(&src.uri) {
+        providers.push(p);
+    }
+    let auth = match fresh_cloud_auth(cfg, store, crypto, ws_id, external_id, &providers).await {
+        Ok(a) => a,
+        Err(e) => {
+            let now = Utc::now().to_rfc3339();
+            let _ = store.update_source_sync(&src.id, src.file_count, src.quarantined_count, &now, "error").await;
+            return Err(e);
+        }
+    };
+
+    let escaped_uri = src.uri.replace('\\', "\\\\").replace('"', "\\\"");
+    let query = format!("FROM source(\"{escaped_uri}\") MODE QUARANTINE EXTRACT * LIMIT 1");
+    let now = Utc::now().to_rfc3339();
+    match post_engine_query(cfg, ws_id, &query, &auth).await {
+        Ok(val) => {
+            let _ = store.resolve_quarantine_for_source(ws_id, &src.id).await;
+            let quar = val.get("quarantined").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+            for q in &quar {
+                let uri = q.get("source_uri").and_then(|v| v.as_str()).unwrap_or(&src.uri);
+                let reason = q.get("reason").and_then(|v| v.as_str()).unwrap_or("Validation error");
+                let file = Path::new(uri)
+                    .file_name()
+                    .and_then(|n| n.to_str())
+                    .unwrap_or(uri)
+                    .to_string();
+                let item = QuarantineItem {
+                    id: crypto.random_id("quar")?,
+                    source_id: src.id.clone(),
+                    file,
+                    source_uri: uri.into(),
+                    reason: reason.into(),
+                    seen_at: now.clone(),
+                };
+                let _ = store.add_quarantine(ws_id, &item).await;
+            }
+            let files_scanned = val
+                .get("stats")
+                .and_then(|s| s.get("files_scanned"))
+                .and_then(|v| v.as_i64())
+                .unwrap_or(0);
+            let quar_count = quar.len() as i64;
+            let status = if quar_count > 0 { "warning" } else { "ok" };
+            store
+                .update_source_sync(&src.id, files_scanned, quar_count, &now, status)
+                .await?;
+            if files_scanned > 0 {
+                let _ = store.record_usage(ws_id, "file_processed", files_scanned).await;
+            }
+            Ok(())
+        }
+        Err(e) => {
+            let _ = store
+                .update_source_sync(&src.id, src.file_count, src.quarantined_count, &now, "error")
+                .await;
+            Err(e)
+        }
+    }
+}
+
+pub async fn rerun_quarantine_item(
+    cfg: &CloudConfig,
+    store: &CloudStore,
+    crypto: &Crypto,
+    me: &Me,
+    item: &QuarantineItem,
+) -> Result<std::result::Result<(), String>> {
+    let sources = store.list_sources(&me.workspace.id).await?;
+    let mut providers = Vec::new();
+    if let Some(p) = provider_for_uri(&item.source_uri) {
+        providers.push(p);
+    } else if let Some(src) = sources.iter().find(|s| s.id == item.source_id)
+        && let Some(p) = provider_for_uri(&src.uri)
+    {
+        providers.push(p);
+    }
+    let auth = fresh_cloud_auth(
+        cfg,
+        store,
+        crypto,
+        &me.workspace.id,
+        &me.workspace.s3_external_id,
+        &providers,
+    )
+    .await?;
+
+    let escaped = item.source_uri.replace('\\', "\\\\").replace('"', "\\\"");
+    let query = format!("FROM source(\"{escaped}\") MODE STRICT EXTRACT * LIMIT 1");
+    match post_engine_query(cfg, &me.workspace.id, &query, &auth).await {
+        Ok(val) => {
+            let quar = val.get("quarantined").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+            if let Some(first) = quar.first() {
+                let reason = first.get("reason").and_then(|v| v.as_str()).unwrap_or("Check failed");
+                Ok(Err(reason.into()))
+            } else {
+                store.resolve_quarantine(&me.workspace.id, &item.id).await?;
+                Ok(Ok(()))
+            }
+        }
+        Err(e) => Ok(Err(e.to_string())),
+    }
+}
+
+pub async fn test_postgres_connection(dsn: &str) -> Result<()> {
+    let (client, conn) = tokio_postgres::connect(dsn, tokio_postgres::NoTls)
+        .await
+        .map_err(|e| ShaleError::Engine(format!("Postgres connection failed: {e}")))?;
+    tokio::spawn(async move {
+        let _ = conn.await;
+    });
+    client
+        .simple_query("SELECT 1")
+        .await
+        .map_err(|e| ShaleError::Engine(format!("Postgres connection failed: {e}")))?;
+    Ok(())
+}
+
+pub async fn run_destination(
+    cfg: &CloudConfig,
+    store: &CloudStore,
+    crypto: &Crypto,
+    ws_id: &str,
+    external_id: &str,
+    dest: &Destination,
+) -> Result<Destination> {
+    let sq = store
+        .get_saved_query(ws_id, &dest.saved_query_id)
+        .await?
+        .ok_or_else(|| ShaleError::Engine("Saved query for destination no longer exists".into()))?;
+    let sources = store.list_sources(ws_id).await?;
+    let (providers, _) = validate_query_sources(&sq.query, &sources, cfg.local_mode)?;
+    let auth = fresh_cloud_auth(cfg, store, crypto, ws_id, external_id, &providers).await?;
+
+    let conn_str = crypto.decrypt(&dest.connection_string_enc)?;
+    let base_q = sq.query.trim().trim_end_matches(';').trim();
+    let esc_conn = conn_str.replace('\\', "\\\\").replace('"', "\\\"");
+    let esc_tbl = dest.table_name.replace('\\', "\\\\").replace('"', "\\\"");
+    let full_q = format!(
+        "{base_q} INTO postgres(\"{esc_conn}\", table = \"{esc_tbl}\", mode = \"{}\")",
+        dest.mode
+    );
+
+    let now = Utc::now().to_rfc3339();
+    match post_engine_query(cfg, ws_id, &full_q, &auth).await {
+        Ok(val) => {
+            record_quarantined_from_result(store, crypto, ws_id, &sources, &val).await;
+            let stats = val.get("stats").cloned().unwrap_or(JsonVal::Null);
+            let written = stats.get("rows_written").and_then(|v| v.as_i64()).unwrap_or(0);
+            let skipped = stats.get("sink_skipped").and_then(|v| v.as_bool()).unwrap_or(false);
+            let quar = stats.get("quarantined_count").and_then(|v| v.as_i64()).unwrap_or(0);
+            let summary = if skipped {
+                format!("{written} rows, unchanged")
+            } else if quar > 0 {
+                format!("{written} rows, {quar} quarantined")
+            } else {
+                format!("{written} rows written")
+            };
+            let status = if quar > 0 { "warning" } else { "ok" };
+            store.update_destination_run(&dest.id, &now, &summary, status).await?;
+            let mut out = dest.clone();
+            out.last_run_at = Some(now);
+            out.last_result = Some(summary);
+            out.status = status.into();
+            Ok(out)
+        }
+        Err(e) => {
+            let summary = e.to_string();
+            store.update_destination_run(&dest.id, &now, &summary, "error").await?;
+            Err(e)
+        }
+    }
+}
+
+pub fn delete_source_cache(cache_dir: &Path, ws_id: &str, uri: &str) {
+    let hash_bytes = blake3::hash(uri.as_bytes()).to_hex();
+    let short = &hash_bytes[..16];
+    let dir = cache_dir.join("workspaces").join(ws_id).join("remote").join(short);
+    if dir.exists() {
+        let _ = fs::remove_dir_all(dir);
+    }
+}
+
+async fn record_quarantined_from_result(
+    store: &CloudStore,
+    crypto: &Crypto,
+    ws_id: &str,
+    sources: &[Source],
+    val: &JsonVal,
+) {
+    let Some(quar) = val.get("quarantined").and_then(|v| v.as_array()) else { return };
+    let now = Utc::now().to_rfc3339();
+    for q in quar {
+        let uri = q.get("source_uri").and_then(|v| v.as_str()).unwrap_or("");
+        let reason = q.get("reason").and_then(|v| v.as_str()).unwrap_or("Validation error");
+        let src_id = sources
+            .iter()
+            .find(|s| uri.starts_with(&clean_uri(&s.uri)))
+            .map(|s| s.id.clone())
+            .unwrap_or_default();
+        let file = Path::new(uri)
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or(uri)
+            .to_string();
+        if let Ok(id) = crypto.random_id("quar") {
+            let item = QuarantineItem { id, source_id: src_id, file, source_uri: uri.into(), reason: reason.into(), seen_at: now.clone() };
+            let _ = store.add_quarantine(ws_id, &item).await;
+        }
+    }
+}
+
+pub async fn run_workspace_sync_all(
+    cfg: &CloudConfig,
+    store: &CloudStore,
+    crypto: &Crypto,
+    ws_id: &str,
+    external_id: &str,
+) {
+    if let Ok(sources) = store.list_sources(ws_id).await {
+        for s in sources {
+            let _ = sync_workspace_source(cfg, store, crypto, ws_id, external_id, &s).await;
+        }
+    }
+    if let Ok(dests) = store.list_destinations(ws_id).await {
+        for d in dests {
+            let _ = run_destination(cfg, store, crypto, ws_id, external_id, &d).await;
+        }
+    }
+}
+
+pub fn spawn_scheduler(
+    cfg: Arc<CloudConfig>,
+    store: Arc<CloudStore>,
+    crypto: Arc<Crypto>,
+) {
+    tokio::spawn(async move {
+        let mut interval = tokio::time::interval(StdDuration::from_secs(60));
+        loop {
+            interval.tick().await;
+            let Ok(workspaces) = store.list_all_workspace_ids().await else { continue };
+            for (ws_id, ext) in workspaces {
+                if let Ok(sources) = store.list_sources(&ws_id).await {
+                    for src in sources {
+                        if schedule_due(&src.schedule, src.last_sync_at.as_deref()) {
+                            let _ = sync_workspace_source(&cfg, &store, &crypto, &ws_id, &ext, &src).await;
+                        }
+                    }
+                }
+                if let Ok(dests) = store.list_destinations(&ws_id).await {
+                    for dest in dests {
+                        if schedule_due(&dest.schedule, dest.last_run_at.as_deref()) {
+                            let _ = run_destination(&cfg, &store, &crypto, &ws_id, &ext, &dest).await;
+                        }
+                    }
+                }
+            }
+        }
+    });
+}
+
+fn schedule_due(schedule: &str, last_at: Option<&str>) -> bool {
+    let wait = match schedule {
+        "hourly" => Duration::hours(1),
+        "daily" => Duration::days(1),
+        _ => return false,
+    };
+    let Some(last) = last_at.and_then(|s| DateTime::parse_from_rfc3339(s).ok()) else {
+        return true;
+    };
+    Utc::now().signed_duration_since(last.with_timezone(&Utc)) >= wait
+}

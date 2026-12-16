@@ -22,7 +22,7 @@
 * **Mathematical verification** (`TotalCheck` proving `SUM(line_items) == TOTAL` to the cent + cell-level `_provenance`). [Docs](https://docs.shaledb.com/docs/shaleql)
 * **Sub-2ms warm execution** (`redb` binary stat-index, Arrow IPC shards, compacted Parquet, DataFusion 56). [Docs](https://docs.shaledb.com/docs/introduction)
 * **Direct Postgres & file sinks** (`INTO postgres | parquet | csv` with `VALUES (...)` projection and `sync` hashing). [Docs](https://docs.shaledb.com/docs/connectors)
-* **Local-first HTTP API & MCP server** (`shale serve`, `shale mcp`, plus local Web Studio & Docs). [Docs](https://docs.shaledb.com/docs/api)
+* **Local-first HTTP API, Cloud Control Plane & MCP** (`shale serve`, `shale cloud --local`, `shale mcp`, Dashboard & Docs). [Docs](https://docs.shaledb.com/docs/api)
 
 <p align="center">
   <a href="media/demos/clip2_quarantine_postgres_sync.mp4">
@@ -53,7 +53,8 @@ ShaleDB separates **one-time structure planning** from **deterministic verificat
 | `shale-verifier` | Deterministic `StrictType` + conservation proof gate (`Strict` / `Semantic` / `Quarantine`) |
 | `shale-cache` | ACID `redb` catalog (`catalog.redb`), Arrow IPC delta shards, compacted Parquet, `sync` state signatures |
 | `shale-engine` | `rayon` parallel ingest, DataFusion runtime, UDFs (`FUZZY_MATCH`, `HAMMING_DIST`, `SEMANTIC`), schema clustering, quarantine |
-| `shale-cli` | Single native binary (`query`, `schemas`, `inspect`, `verify`, `serve`, `mcp`) |
+| `shale-cloud` | Control-plane API (`--local` `redb` or hosted Postgres), AES-256-GCM token vault, OAuth/S3 STS/GCS/Stripe, sync scheduler |
+| `shale-cli` | Single native binary (`query`, `run`, `schemas`, `inspect`, `verify`, `serve`, `cloud`, `mcp`) |
 
 ---
 
@@ -175,7 +176,7 @@ Benchmarked on Apple Silicon (`release` profile):
 ## Supported Sources, Sinks & UDFs
 
 * **Files & Directories:** `.xlsx`, `.xls`, `.ods`, `.csv`, `.tsv`, `.json`, `.jsonl`, `.pdf` (`pdf-extract` + `lopdf` 2D tables), `.docx`, `.pptx`, `.txt`, `.md`, `.log`, `.png`, `.jpg`, `.webp`, `.tiff`, `.bmp`
-* **Cloud & Databases:** `gdrive://`, `dropbox://`, `https://`, `postgres://` (federation read + transactional `COPY ... FROM STDIN` write sink)
+* **Cloud & Databases:** `gdrive://`, `dropbox://`, `s3://` (SigV4 + STS `AssumeRole`), `gs://`, `https://`, `postgres://` (federation read + transactional `COPY ... FROM STDIN` write sink)
 * **Sinks:** `INTO postgres(...)`, `INTO parquet(...)`, `INTO csv(...)` supporting `replace`, `append`, and `blake3` `sync` modes + `VALUES (...)`
 * **UDFs:** `FUZZY_MATCH(a, b, threshold)`, `SIMILARITY(a, b)`, `HAMMING_DIST(dhash_a, dhash_b)`, `SEMANTIC("...")`
 
@@ -186,6 +187,7 @@ Benchmarked on Apple Silicon (`release` profile):
 ```zsh
 ./target/release/shale run examples/reconcile_invoices.shql --format table   # Run any .shql file
 ./target/release/shale serve --addr 127.0.0.1:8080                          # HTTP JSON API (/health, /schemas, /inspect, /verify, /query)
+./target/release/shale cloud --local --addr 127.0.0.1:8787                  # Local Dashboard API + auto-spawned engine (zero Postgres required)
 ./target/release/shale mcp                                                  # Stdio MCP server for AI agents
 
 # VS Code / Cursor / Windsurf `.shql` syntax highlighting:

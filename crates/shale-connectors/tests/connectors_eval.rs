@@ -1,9 +1,9 @@
 use image::{ImageBuffer, Rgb};
 use rust_xlsxwriter::Workbook;
 use shale_connectors::{
-    build_copy_in_sql, build_create_table_sql, discover_sources, is_remote_uri, parse_pg_uri,
-    quote_pg_ident, read_sheets, resolve_remote_entries, template_signature, CloudAuth, PgColType,
-    PgColumn, SourceFormat,
+    build_copy_in_sql, build_create_table_sql, discover_sources, is_remote_uri, parse_list_objects_xml,
+    parse_pg_uri, parse_sts_xml, quote_pg_ident, read_sheets, resolve_remote_entries, sign_aws_request,
+    template_signature, CloudAuth, PgColType, PgColumn, S3Auth, SourceFormat,
 };
 use std::fs::{self, File};
 use std::io::Write;
@@ -202,4 +202,34 @@ fn reads_pptx_image_dhash_spatial_pdf_and_postgres_uri() {
     assert_eq!(dir_sources.len(), 2);
     let glob_sources = discover_sources(&format!("{}/nested/**/*", dir.path().display())).unwrap();
     assert_eq!(glob_sources.len(), 2);
+
+    // 7. S3 & GCS URI detection, credential guards, STS XML & ListObjectsV2 parsing, SigV4
+    assert!(is_remote_uri("s3://acme-fin/exports"));
+    assert!(is_remote_uri("gs://acme-fin/exports"));
+    let gcs_err = resolve_remote_entries("gs://acme-fin/exports", dir.path(), &CloudAuth::default()).unwrap_err();
+    assert!(gcs_err.to_string().contains("SHALE_GCS_TOKEN"));
+    let s3_err = resolve_remote_entries("s3://acme-fin/exports", dir.path(), &CloudAuth::default()).unwrap_err();
+    assert!(s3_err.to_string().contains("AWS"));
+
+    let sts_xml = r#"<AssumeRoleResponse><AssumeRoleResult><Credentials><AccessKeyId>ASIA123</AccessKeyId><SecretAccessKey>sec456</SecretAccessKey><SessionToken>tok789</SessionToken></Credentials></AssumeRoleResult></AssumeRoleResponse>"#;
+    let s3_creds = parse_sts_xml(sts_xml, "us-east-1").unwrap();
+    assert_eq!(s3_creds.access_key, "ASIA123");
+    assert_eq!(s3_creds.session_token.as_deref(), Some("tok789"));
+
+    let hdrs = sign_aws_request(
+        &S3Auth { access_key: "AKIA".into(), secret_key: "SEC".into(), session_token: None, region: "us-east-1".into() },
+        "s3",
+        "GET",
+        "b.s3.us-east-1.amazonaws.com",
+        "/",
+        "list-type=2",
+    );
+    assert!(hdrs.iter().any(|(k, v)| k == "Authorization" && v.starts_with("AWS4-HMAC-SHA256")));
+
+    let list_xml = r#"<ListBucketResult><Contents><Key>a/</Key></Contents><Contents><Key>a/inv.xlsx</Key><ETag>"e1"</ETag></Contents><NextContinuationToken>t2</NextContinuationToken></ListBucketResult>"#;
+    let (objs, next) = parse_list_objects_xml(list_xml).unwrap();
+    assert_eq!(objs.len(), 1);
+    assert_eq!(objs[0].key, "a/inv.xlsx");
+    assert_eq!(objs[0].etag, "e1");
+    assert_eq!(next.as_deref(), Some("t2"));
 }

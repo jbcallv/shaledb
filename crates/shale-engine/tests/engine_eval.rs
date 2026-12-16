@@ -430,4 +430,15 @@ async fn auto_extract_quarantine_and_schema_clustering() {
     let q_warm = engine.execute(&quar_q).await.unwrap();
     assert_eq!(q_warm.stats.quarantined_count, 1);
     assert_eq!(q_warm.quarantined.len(), 1);
+
+    // 4. cloud_only mode blocks local file paths, postgres:// sources, and file sinks.
+    let hosted = ShaleEngine::new(dir.path().join("hosted_cache")).unwrap().with_cloud_only(true);
+    let local_err = hosted.execute(&auto_q).await.err().expect("local path blocked");
+    assert!(local_err.to_string().contains("local paths are disabled"));
+    let pg_src_err = hosted
+        .execute(r#"FROM source("postgres://localhost/db?table=x") EXTRACT { a: INT }"#)
+        .await
+        .err()
+        .expect("pg source blocked");
+    assert!(pg_src_err.to_string().contains("only allowed in INTO sinks"));
 }

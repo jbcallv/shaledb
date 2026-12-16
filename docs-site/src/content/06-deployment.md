@@ -3,72 +3,60 @@ title: Deployment Architecture
 slug: deployment
 section: Deployment & API
 order: 6
-description: How to deploy the static docs, SvelteKit Studio/Dashboard on Netlify, and ShaleDB engine in production.
+description: How to deploy the static docs, SvelteKit Dashboard on Netlify, and ShaleDB Cloud + Engine control plane.
 ---
 
 # Deployment Architecture
 
-ShaleDB splits cleanly into **static frontends** (CDN-hosted on Netlify) and the **Rust query engine** (single binary on any Linux VM, Docker container, or local machine).
+ShaleDB splits cleanly into the **static dashboard & docs frontends** (CDN-hosted on Netlify) and the **Rust control-plane + query engine** (`shale cloud` + `shale serve`) running locally or inside a single Docker container.
 
 ```text
   Browser (User)
        │
-       ├──► Netlify CDN (Static Docs + SvelteKit Studio/Dashboard)
-       │
-       └──► HTTPS API Gateway (Caddy / Nginx / Cloudflare Tunnel + Auth)
-                 │
-                 ▼
-            shale serve --addr 0.0.0.0:8080 --cache-dir /var/lib/shale_cache
-                 │
-                 ├──► Local Disk / Mounted Volume (Invoices, PDFs, Parquet cache)
-                 ├──► Google Drive / Dropbox / S3 (Incremental ETag sync)
-                 └──► PostgreSQL (Live SQL federation)
+       ├──► Netlify CDN (dashboard.shaledb.com — SvelteKit SPA + Docs)
+       │         /api/* proxied same-origin
+       ▼
+  api.shaledb.com  (`shale cloud`)
+       │   ├── Control-plane Postgres (users, workspaces, encrypted tokens, sources, syncs)
+       │   ├── OAuth + STS AssumeRole + Stripe Billing + Resend Email
+       │   └── Background Scheduler (hourly/daily source & destination syncs)
+       ▼
+  shale serve --addr 127.0.0.1:8080 --cloud-only
+       ├── /data/workspaces/<workspace_id>/  isolated per-workspace cache
+       ├── Google Drive / Dropbox / AWS S3 / GCS (incremental ETag sync)
+       └── PostgreSQL (`INTO postgres(...)` verified sinks)
 ```
 
-## 1. Deploying Docs to Netlify
+## 1. Local Mode (Free, Zero External DB)
 
-This repository includes a root `netlify.toml` configured for `docs-site/`:
-
-```toml
-[build]
-  base = "docs-site"
-  command = "npm run build"
-  publish = "build"
-```
-
-1. Push your GitHub repository (`git push`).
-2. In Netlify, click **Add new site → Import an existing project** and select `jbcallv/shaledb`.
-3. Netlify reads `netlify.toml` automatically, builds `docs-site/`, and serves the prerendered static HTML worldwide.
-
-## 2. Deploying the Studio / Financial Dashboard (`studio/`)
-
-`studio/` uses `@sveltejs/adapter-static` and compiles to `studio/build`:
+Run the dashboard locally against `shale cloud --local` backed by an embedded `redb` store:
 
 ```zsh
-cd studio
-npm run build
+# Terminal 1: unified control-plane + engine (auto-spawns internal engine)
+cargo run --release --bin shale -- cloud --local
+
+# Terminal 2: dashboard UI
+cd dashboard && cp .env.example .env && sed -i '' 's/PUBLIC_MOCK=1/PUBLIC_MOCK=0/' .env
+npm i && npm run dev
 ```
 
-Deploy `studio/build` to Netlify (or Cloudflare Pages / Vercel) and point its server URL field at your secured `shale serve` endpoint.
+## 2. Hosted Cloud Deployment
 
-## 3. Deploying `shale serve` in Production
+### Control Plane + Engine (`Dockerfile`)
+The root `Dockerfile` packages both `shale serve --cloud-only` (loopback `127.0.0.1:8080`) and `shale cloud` (`0.0.0.0:$PORT`) with a persistent `/data` disk for per-workspace caches:
 
-Run the compiled Rust binary on a lightweight VPS (`2–4 vCPU`, `1–2 GB RAM`) with persistent disk for `--cache-dir` so `.shale_cache/catalog.redb`, `shards/`, and `parquet/` survive restarts:
-
-```dockerfile
-FROM rust:1.85-slim AS builder
-WORKDIR /app
-COPY . .
-RUN cargo build --release --bin shale
-
-FROM debian:bookworm-slim
-RUN apt-get update && apt-get install -y ca-certificates tesseract-ocr && rm -rf /var/lib/apt/lists/*
-COPY --from=builder /app/target/release/shale /usr/local/bin/shale
-VOLUME ["/data", "/cache"]
-EXPOSE 8080
-ENTRYPOINT ["shale", "--cache-dir", "/cache", "serve", "--addr", "0.0.0.0:8080"]
+```zsh
+docker build -t shaledb-cloud .
+docker run -p 8787:8787 -v shale_data:/data --env-file .env shaledb-cloud
 ```
 
-### Production Security Checklist
-* Place `shale serve` behind a reverse proxy (**Caddy**, **Nginx**, or **Cloudflare Access**) for TLS and bearer-token authentication before exposing it to the public internet.
-* Restrict `source(...)` globs in multi-tenant API backends by validating user-supplied parameters on your backend rather than passing raw unvalidated queries from untrusted browsers.
+See [`.env.example`](https://github.com/jbcallv/shaledb/blob/main/.env.example) for required environment variables (`DATABASE_URL`, `TOKEN_ENC_KEY`, `SESSION_SECRET`, OAuth client IDs, `AWS_*`, `STRIPE_*`, and `RESEND_API_KEY`).
+
+### Dashboard & Docs on Netlify
+- **Dashboard:** deploy `dashboard/` (`base = "dashboard"`, `publish = "build"`). `dashboard/netlify.toml` proxies `/api/*` to `https://api.shaledb.com/api/:splat` so session cookies stay first-party. Set `PUBLIC_MOCK=0` in Netlify build env vars.
+- **Docs:** root `netlify.toml` deploys `docs-site/`.
+
+## 3. Production Security Checklist
+* Always run hosted engines with `--cloud-only` so `source(...)` accepts only remote cloud URIs while keeping `postgres://` restricted to `INTO` sinks.
+* Generate a 32-byte random `TOKEN_ENC_KEY` (AES-256-GCM) so OAuth refresh tokens and Postgres destination strings stay encrypted at rest.
+* Keep `shale serve` bound strictly to `127.0.0.1:8080` behind `shale cloud`.

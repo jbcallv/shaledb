@@ -5,54 +5,111 @@ use serde::Deserialize;
 use serde_json::{json, Value};
 use shale_connectors::{
     discover_entries, hash_file, is_remote_uri, read_sheets, resolve_remote_entries, template_signature,
-    CloudAuth, SourceFile, SourceFormat,
+    CloudAuth, S3Auth, SourceFile, SourceFormat,
 };
 use shale_engine::ShaleEngine;
 use shale_synthesizer::{StructuralSynthesizer, Synthesizer};
-use shale_types::{ExecutionMode, Result};
+use shale_types::{ExecutionMode, Result, ShaleError};
 use shale_verifier::verify_and_extract;
-use std::path::Path;
-use std::sync::Arc;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, RwLock};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, TcpStream};
 
 #[derive(Deserialize)]
 struct QueryPayload {
     query: String,
+    workspace: Option<String>,
     gdrive_token: Option<String>,
     dropbox_token: Option<String>,
+    gcs_token: Option<String>,
+    s3_auth: Option<S3Auth>,
 }
 
 #[derive(Deserialize)]
 struct InspectPayload {
     pattern: String,
+    workspace: Option<String>,
     gdrive_token: Option<String>,
     dropbox_token: Option<String>,
+    gcs_token: Option<String>,
+    s3_auth: Option<S3Auth>,
 }
 
 #[derive(Deserialize)]
 struct VerifyPayload {
     pattern: String,
     schema: String,
+    workspace: Option<String>,
     gdrive_token: Option<String>,
     dropbox_token: Option<String>,
+    gcs_token: Option<String>,
+    s3_auth: Option<S3Auth>,
 }
 
-pub async fn serve_http(cache_dir: &Path, addr: &str) -> Result<()> {
-    let engine = Arc::new(ShaleEngine::new(cache_dir)?);
+struct EnginePool {
+    base_cache_dir: PathBuf,
+    cloud_only: bool,
+    engines: RwLock<HashMap<String, Arc<ShaleEngine>>>,
+}
+
+impl EnginePool {
+    fn new(base_cache_dir: &Path, cloud_only: bool) -> Self {
+        Self {
+            base_cache_dir: base_cache_dir.to_path_buf(),
+            cloud_only,
+            engines: RwLock::new(HashMap::new()),
+        }
+    }
+
+    fn get(&self, workspace: Option<&str>) -> Result<Arc<ShaleEngine>> {
+        let key = match workspace.map(str::trim).filter(|s| !s.is_empty()) {
+            Some(ws) => {
+                if ws.len() > 64 || !ws.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b'-') {
+                    return Err(ShaleError::Engine("invalid workspace id".into()));
+                }
+                ws.to_string()
+            }
+            None => "_default".into(),
+        };
+
+        if let Some(eng) = self.engines.read().unwrap().get(&key) {
+            return Ok(Arc::clone(eng));
+        }
+
+        let dir = if key == "_default" {
+            self.base_cache_dir.clone()
+        } else {
+            self.base_cache_dir.join("workspaces").join(&key)
+        };
+        let eng = Arc::new(ShaleEngine::new(dir)?.with_cloud_only(self.cloud_only));
+        let mut map = self.engines.write().unwrap();
+        let entry = map.entry(key).or_insert_with(|| Arc::clone(&eng));
+        Ok(Arc::clone(entry))
+    }
+}
+
+pub async fn serve_http(cache_dir: &Path, addr: &str, cloud_only: bool) -> Result<()> {
     let listener = TcpListener::bind(addr).await?;
-    eprintln!("[shale] HTTP server listening on http://{addr}");
+    eprintln!("[shale] HTTP engine listening on http://{addr} (cloud_only={cloud_only})");
+    serve_listener(cache_dir, listener, cloud_only).await
+}
+
+pub async fn serve_listener(cache_dir: &Path, listener: TcpListener, cloud_only: bool) -> Result<()> {
+    let pool = Arc::new(EnginePool::new(cache_dir, cloud_only));
+    let _ = pool.get(None)?;
 
     loop {
         let (stream, _) = listener.accept().await?;
-        let eng = Arc::clone(&engine);
+        let p = Arc::clone(&pool);
         tokio::spawn(async move {
-            let _ = handle_conn(stream, eng).await;
+            let _ = handle_conn(stream, p).await;
         });
     }
 }
 
-async fn handle_conn(mut stream: TcpStream, engine: Arc<ShaleEngine>) -> Result<()> {
+async fn handle_conn(mut stream: TcpStream, pool: Arc<EnginePool>) -> Result<()> {
     let (head, body) = read_http_request(&mut stream).await?;
     if head.is_empty() {
         return Ok(());
@@ -61,17 +118,19 @@ async fn handle_conn(mut stream: TcpStream, engine: Arc<ShaleEngine>) -> Result<
         return write_json(&mut stream, 204, "").await;
     }
     if head.starts_with("GET /health") {
-        return write_json(&mut stream, 200, &json!({"status": "ok", "version": "0.3.0"}).to_string()).await;
+        return write_json(&mut stream, 200, &json!({"status": "ok", "version": "0.5.0"}).to_string()).await;
     }
     if head.starts_with("GET /connectors") {
         let env_auth = CloudAuth::from_env();
         let ocr = std::env::var("SHALE_OCR").unwrap_or_else(|_| "auto".into());
         let resp = json!({
-            "local": true,
+            "local": !pool.cloud_only,
             "postgres": true,
             "http": true,
             "gdrive": env_auth.gdrive_token.is_some(),
             "dropbox": env_auth.dropbox_token.is_some(),
+            "gcs": env_auth.gcs_token.is_some(),
+            "s3": env_auth.s3_auth.is_some(),
             "ocr": ocr
         });
         return write_json(&mut stream, 200, &resp.to_string()).await;
@@ -80,8 +139,16 @@ async fn handle_conn(mut stream: TcpStream, engine: Arc<ShaleEngine>) -> Result<
         let Ok(p) = serde_json::from_str::<InspectPayload>(&body) else {
             return write_json(&mut stream, 400, &json!({"error": "expected {pattern}"}).to_string()).await;
         };
-        let auth = merge_auth(p.gdrive_token, p.dropbox_token);
-        return match inspect_json(&engine, &p.pattern, &auth) {
+        let engine = match pool.get(p.workspace.as_deref()) {
+            Ok(e) => e,
+            Err(e) => return write_json(&mut stream, 400, &json!({"error": e.to_string()}).to_string()).await,
+        };
+        let auth = merge_auth(p.gdrive_token, p.dropbox_token, p.gcs_token, p.s3_auth);
+        let pat = p.pattern;
+        let res = tokio::task::spawn_blocking(move || inspect_json(&engine, &pat, &auth, pool.cloud_only))
+            .await
+            .map_err(|e| ShaleError::Engine(e.to_string()))?;
+        return match res {
             Ok(v) => write_json(&mut stream, 200, &v.to_string()).await,
             Err(e) => write_json(&mut stream, 400, &json!({"error": e.to_string()}).to_string()).await,
         };
@@ -90,8 +157,19 @@ async fn handle_conn(mut stream: TcpStream, engine: Arc<ShaleEngine>) -> Result<
         let Ok(p) = serde_json::from_str::<InspectPayload>(&body) else {
             return write_json(&mut stream, 400, &json!({"error": "expected {pattern}"}).to_string()).await;
         };
-        let auth = merge_auth(p.gdrive_token, p.dropbox_token);
-        return match engine.discover_schemas(&p.pattern, &auth) {
+        let engine = match pool.get(p.workspace.as_deref()) {
+            Ok(e) => e,
+            Err(e) => return write_json(&mut stream, 400, &json!({"error": e.to_string()}).to_string()).await,
+        };
+        if pool.cloud_only && !is_remote_uri(&p.pattern) {
+            return write_json(&mut stream, 400, &json!({"error": "local paths disabled in hosted mode"}).to_string()).await;
+        }
+        let auth = merge_auth(p.gdrive_token, p.dropbox_token, p.gcs_token, p.s3_auth);
+        let pat = p.pattern;
+        let res = tokio::task::spawn_blocking(move || engine.discover_schemas(&pat, &auth))
+            .await
+            .map_err(|e| ShaleError::Engine(e.to_string()))?;
+        return match res {
             Ok(clusters) => write_json(&mut stream, 200, &json!({"clusters": clusters}).to_string()).await,
             Err(e) => write_json(&mut stream, 400, &json!({"error": e.to_string()}).to_string()).await,
         };
@@ -100,8 +178,16 @@ async fn handle_conn(mut stream: TcpStream, engine: Arc<ShaleEngine>) -> Result<
         let Ok(p) = serde_json::from_str::<VerifyPayload>(&body) else {
             return write_json(&mut stream, 400, &json!({"error": "expected {pattern, schema}"}).to_string()).await;
         };
-        let auth = merge_auth(p.gdrive_token, p.dropbox_token);
-        return match verify_json(&engine, &p.pattern, &p.schema, &auth) {
+        let engine = match pool.get(p.workspace.as_deref()) {
+            Ok(e) => e,
+            Err(e) => return write_json(&mut stream, 400, &json!({"error": e.to_string()}).to_string()).await,
+        };
+        let auth = merge_auth(p.gdrive_token, p.dropbox_token, p.gcs_token, p.s3_auth);
+        let (pat, sch) = (p.pattern, p.schema);
+        let res = tokio::task::spawn_blocking(move || verify_json(&engine, &pat, &sch, &auth, pool.cloud_only))
+            .await
+            .map_err(|e| ShaleError::Engine(e.to_string()))?;
+        return match res {
             Ok(v) => write_json(&mut stream, 200, &v.to_string()).await,
             Err(e) => write_json(&mut stream, 400, &json!({"error": e.to_string()}).to_string()).await,
         };
@@ -110,7 +196,11 @@ async fn handle_conn(mut stream: TcpStream, engine: Arc<ShaleEngine>) -> Result<
         let Ok(p) = serde_json::from_str::<QueryPayload>(&body) else {
             return write_json(&mut stream, 400, &json!({"error": "expected {query}"}).to_string()).await;
         };
-        let auth = merge_auth(p.gdrive_token, p.dropbox_token);
+        let engine = match pool.get(p.workspace.as_deref()) {
+            Ok(e) => e,
+            Err(e) => return write_json(&mut stream, 400, &json!({"error": e.to_string()}).to_string()).await,
+        };
+        let auth = merge_auth(p.gdrive_token, p.dropbox_token, p.gcs_token, p.s3_auth);
         return match engine.execute_with_auth(&p.query, &auth).await {
             Ok(res) => {
                 let cols: Vec<Value> = res
@@ -152,7 +242,10 @@ async fn handle_conn(mut stream: TcpStream, engine: Arc<ShaleEngine>) -> Result<
     write_json(&mut stream, 404, &json!({"error": "unknown route"}).to_string()).await
 }
 
-fn inspect_json(engine: &ShaleEngine, pattern: &str, auth: &CloudAuth) -> Result<Value> {
+fn inspect_json(engine: &ShaleEngine, pattern: &str, auth: &CloudAuth, cloud_only: bool) -> Result<Value> {
+    if cloud_only && !is_remote_uri(pattern) {
+        return Err(ShaleError::Engine("local paths disabled in hosted mode".into()));
+    }
     let entries = if is_remote_uri(pattern) {
         resolve_remote_entries(pattern, engine.cache_root(), auth)?
     } else {
@@ -195,7 +288,10 @@ fn inspect_json(engine: &ShaleEngine, pattern: &str, auth: &CloudAuth) -> Result
     Ok(json!({ "files": files }))
 }
 
-fn verify_json(engine: &ShaleEngine, pattern: &str, schema_str: &str, auth: &CloudAuth) -> Result<Value> {
+fn verify_json(engine: &ShaleEngine, pattern: &str, schema_str: &str, auth: &CloudAuth, cloud_only: bool) -> Result<Value> {
+    if cloud_only && !is_remote_uri(pattern) {
+        return Err(ShaleError::Engine("local paths disabled in hosted mode".into()));
+    }
     let schema = parse_cli_schema(schema_str)?;
     let entries = if is_remote_uri(pattern) {
         resolve_remote_entries(pattern, engine.cache_root(), auth)?
@@ -218,11 +314,18 @@ fn verify_json(engine: &ShaleEngine, pattern: &str, schema_str: &str, auth: &Clo
     Ok(json!({ "reports": reports }))
 }
 
-fn merge_auth(gdrive: Option<String>, dropbox: Option<String>) -> CloudAuth {
+fn merge_auth(
+    gdrive: Option<String>,
+    dropbox: Option<String>,
+    gcs: Option<String>,
+    s3_auth: Option<S3Auth>,
+) -> CloudAuth {
     let env = CloudAuth::from_env();
     CloudAuth {
         gdrive_token: gdrive.filter(|s| !s.is_empty()).or(env.gdrive_token),
         dropbox_token: dropbox.filter(|s| !s.is_empty()).or(env.dropbox_token),
+        gcs_token: gcs.filter(|s| !s.is_empty()).or(env.gcs_token),
+        s3_auth: s3_auth.or(env.s3_auth),
     }
 }
 

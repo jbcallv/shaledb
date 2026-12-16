@@ -7,13 +7,14 @@ ShaleDB is a Rust workspace (edition 2024) implementing a zero-ETL, late-binding
 
 ## 2. Crate Dependency Graph & Responsibilities
 ```text
-shale-cli (bin: `shale`: query | run | inspect | schemas | verify | serve | mcp)
- └── shale-engine (ShaleEngine, rayon cold ingest, DataFusion + UDFs, semantic scorer)
+shale-cli (bin: `shale`: query | run | inspect | schemas | verify | serve | cloud | mcp)
+ ├── shale-cloud (Dashboard control-plane API: OAuth, S3 STS, Stripe, redb local / Postgres hosted, scheduler)
+ └── shale-engine (ShaleEngine, rayon cold ingest, DataFusion + UDFs, semantic scorer, --cloud-only isolation)
       ├── shale-lang (ShaleQL lexer, parser, AST, CTE planner)
       ├── shale-cache (redb stat-index catalog.redb + template plans + compacted Parquet)
       ├── shale-verifier (strict cell parsing + TotalCheck conservation proofs)
       │    └── shale-synthesizer (ExtractionPlan IR, StructuralSynthesizer, LlmSynthesizer)
-      │         └── shale-connectors (glob, blake3, calamine, lopdf 2D, pdf-extract, docx, pptx, image dHash/OCR, tokio-postgres)
+      │         └── shale-connectors (glob, blake3, calamine, lopdf 2D, pdf-extract, docx, pptx, image dHash/OCR, GDrive/Dropbox/S3/GCS, tokio-postgres)
       └── shale-types (DataType, Value, Schema, ExecutionMode, Provenance, ShaleError)
 ```
 
@@ -31,7 +32,8 @@ shale-cli (bin: `shale`: query | run | inspect | schemas | verify | serve | mcp)
 - `crates/shale-engine/src/engine.rs`: `ShaleEngine::new(cache_dir)` & `execute(query).await`. Uses `rayon` parallel cold ingest + `Mutex` double-checked synthesis locking.
 - `crates/shale-engine/src/udf.rs`: Registers `similarity(str, str) -> f64`, `fuzzy_match(str, str, f64) -> bool`, `hamming_dist(hex, hex) -> i64`.
 - `crates/shale-engine/src/semantic.rs`: `filter_batches_semantically` using token + char-trigram similarity (`>= 0.16`).
-- `crates/shale-cli/src/server.rs` & `mcp.rs`: HTTP server (`GET /health`, `GET /connectors`, `POST /schemas`, `POST /inspect`, `POST /verify`, `POST /query`) and stdio MCP server (`shale_query` tool).
+- `crates/shale-cloud/`: Control-plane API matching `dashboard/BACKEND.md` (`shale cloud` CLI; `--local` embedded `redb` store or hosted Postgres + AES-256-GCM token vault, Google/GitHub/Magic-Link auth, Drive/Dropbox/GCS OAuth, S3 STS `AssumeRole`, Stripe billing, background sync/destination scheduler).
+- `crates/shale-cli/src/server.rs` & `mcp.rs`: Per-workspace pooled HTTP engine (`GET /health`, `GET /connectors`, `POST /schemas`, `POST /inspect`, `POST /verify`, `POST /query`, `--cloud-only` tenant lock) and stdio MCP server (`shale_query` tool).
 - `editors/vscode-shaleql/`: TextMate `.shql` syntax highlighting extension (ready for `ln -s`, `.vsix` packaging, or `vsce publish`).
 - `examples/`: Runnable `.shql` sample scripts (`shale run examples/reconcile_invoices.shql`).
 

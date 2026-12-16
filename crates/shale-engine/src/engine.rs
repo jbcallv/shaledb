@@ -47,6 +47,7 @@ pub struct ShaleEngine {
     synthesizer: Box<dyn Synthesizer>,
     synthesis_lock: Mutex<()>,
     udfs: Vec<ScalarUDF>,
+    cloud_only: bool,
 }
 
 impl ShaleEngine {
@@ -56,7 +57,13 @@ impl ShaleEngine {
             synthesizer: Box::new(StructuralSynthesizer),
             synthesis_lock: Mutex::new(()),
             udfs: build_udfs(),
+            cloud_only: false,
         })
+    }
+
+    pub fn with_cloud_only(mut self, enabled: bool) -> Self {
+        self.cloud_only = enabled;
+        self
     }
 
     pub fn with_synthesizer(mut self, synthesizer: Box<dyn Synthesizer>) -> Self {
@@ -82,6 +89,9 @@ impl ShaleEngine {
         let start = Instant::now();
         let ast = parse_query(query)?;
         let plan = plan_query(&ast);
+        if self.cloud_only {
+            validate_cloud_only_plan(&plan)?;
+        }
         let mut stats = ExecutionStats::default();
         let mut verifications = Vec::new();
         let mut quarantined = Vec::new();
@@ -568,4 +578,34 @@ fn mode_cache_tag(mode: ExecutionMode) -> &'static str {
         ExecutionMode::Semantic => "sem",
         ExecutionMode::Quarantine => "quar",
     }
+}
+
+fn validate_cloud_only_plan(plan: &QueryPlan) -> Result<()> {
+    for (_, cte) in &plan.ctes {
+        validate_cloud_only_plan(cte)?;
+    }
+    if let SourceTarget::Uri(uri) = &plan.primary_target {
+        enforce_cloud_source_uri(uri)?;
+    }
+    for (target, _, _) in &plan.joins {
+        if let SourceTarget::Uri(uri) = target {
+            enforce_cloud_source_uri(uri)?;
+        }
+    }
+    if let Some(sink) = &plan.into_sink
+        && sink.kind != shale_lang::SinkKind::Postgres
+    {
+        return Err(ShaleError::Engine("hosted mode only allows postgres INTO destinations".into()));
+    }
+    Ok(())
+}
+
+fn enforce_cloud_source_uri(uri: &str) -> Result<()> {
+    if uri.starts_with("postgres://") || uri.starts_with("postgresql://") {
+        return Err(ShaleError::Engine("postgres:// is only allowed in INTO sinks in hosted mode".into()));
+    }
+    if !is_remote_uri(uri) {
+        return Err(ShaleError::Engine(format!("local paths are disabled in hosted mode: '{uri}'")));
+    }
+    Ok(())
 }

@@ -1,0 +1,24 @@
+[package]
+name = "shale-cloud"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[dependencies]
+base64.workspace = true
+blake3.workspace = true
+chrono.workspace = true
+redb.workspace = true
+ring.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+shale-connectors = { path = "../shale-connectors" }
+shale-lang = { path = "../shale-lang" }
+shale-types = { path = "../shale-types" }
+tokio.workspace = true
+tokio-postgres.workspace = true
+ureq.workspace = true
+url.workspace = true
+
+[dev-dependencies]
+tempfile = "3.14"

@@ -202,24 +202,41 @@ fn find_metadata_anchor(sheet: &RawSheet, header_row: usize, spec: &ColumnSpec) 
                 }
             } else {
                 let score = header_score(trimmed, &spec.name);
-                if score >= 80
-                    && let Some(vc) = find_adjacent_value(row, c + 1, spec.dtype)
-                {
-                    return Some((
-                        ColumnMap {
-                            source: ColumnSource::Metadata {
-                                row: r,
-                                col: vc,
-                                strip_prefix: None,
-                                range_part: None,
+                if score >= 80 {
+                    if let Some(vc) = find_adjacent_value(row, c + 1, spec.dtype) {
+                        return Some((
+                            ColumnMap {
+                                source: ColumnSource::Metadata {
+                                    row: r,
+                                    col: vc,
+                                    strip_prefix: None,
+                                    range_part: None,
+                                },
+                                source_header: trimmed.to_string(),
+                                target_name: spec.name.clone(),
+                                dtype: spec.dtype,
+                                nullable: spec.nullable,
                             },
-                            source_header: trimmed.to_string(),
-                            target_name: spec.name.clone(),
-                            dtype: spec.dtype,
-                            nullable: spec.nullable,
-                        },
-                        score,
-                    ));
+                            score,
+                        ));
+                    }
+                    if let Some(vr) = find_below_value(sheet, r + 1, header_row, c, spec.dtype) {
+                        return Some((
+                            ColumnMap {
+                                source: ColumnSource::Metadata {
+                                    row: vr,
+                                    col: c,
+                                    strip_prefix: None,
+                                    range_part: None,
+                                },
+                                source_header: trimmed.to_string(),
+                                target_name: spec.name.clone(),
+                                dtype: spec.dtype,
+                                nullable: spec.nullable,
+                            },
+                            score,
+                        ));
+                    }
                 }
             }
         }
@@ -261,6 +278,20 @@ fn find_adjacent_value(row: &[RawCell], start_col: usize, dtype: DataType) -> Op
         if parse_value(&cell.as_text(), dtype).is_some_and(|v| !v.is_null()) {
             return Some(vc);
         }
+    }
+    None
+}
+
+fn find_below_value(sheet: &RawSheet, start_row: usize, limit_row: usize, col: usize, dtype: DataType) -> Option<usize> {
+    for r in start_row..limit_row {
+        let cell = sheet.cell(r, col);
+        if cell.is_empty() {
+            continue;
+        }
+        if parse_value(&cell.as_text(), dtype).is_some_and(|v| !v.is_null()) {
+            return Some(r);
+        }
+        break;
     }
     None
 }

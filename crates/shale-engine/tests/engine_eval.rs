@@ -197,3 +197,79 @@ async fn splits_invoice_date_range_into_start_and_end_dates() {
     assert_eq!(starts.value(0), "2026-11-23");
     assert_eq!(ends.value(0), "2026-12-18");
 }
+
+fn minimal_pdf_bytes(lines: &[&str]) -> Vec<u8> {
+    let mut body = String::from("BT /F1 12 Tf 72 720 Td ");
+    for (i, line) in lines.iter().enumerate() {
+        if i > 0 {
+            body.push_str("0 -16 Td ");
+        }
+        body.push_str(&format!("({line}) Tj "));
+    }
+    body.push_str("ET");
+    let objs = [
+        "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n".to_string(),
+        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n".to_string(),
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n".to_string(),
+        format!("4 0 obj << /Length {} >> stream\n{body}\nendstream endobj\n", body.len()),
+        "5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n".to_string(),
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for obj in &objs {
+        offsets.push(out.len());
+        out.extend_from_slice(obj.as_bytes());
+    }
+    let xref_pos = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for off in offsets {
+        out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer << /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n", objs.len() + 1).as_bytes(),
+    );
+    out
+}
+
+#[tokio::test]
+async fn multimodal_join_across_xlsx_and_pdf() {
+    let dir = tempdir().unwrap();
+    let xlsx = dir.path().join("inv.xlsx");
+    let pdf = dir.path().join("resume.pdf");
+
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet();
+    ws.write_string(5, 1, "DATES: 11/23/2026 - 12/18/2026").unwrap();
+    ws.write_string(6, 1, "BILL TO").unwrap();
+    ws.write_string(7, 1, "Virginia Farm Bureau").unwrap();
+    ws.write_string(10, 1, "Details").unwrap();
+    ws.write_string(10, 4, "AMOUNT").unwrap();
+    ws.write_string(11, 1, "Consultation").unwrap();
+    ws.write_number(11, 4, 12000.0).unwrap();
+    ws.write_string(17, 1, "TOTAL").unwrap();
+    ws.write_number(17, 4, 12000.0).unwrap();
+    wb.save(&xlsx).unwrap();
+
+    fs::write(&pdf, minimal_pdf_bytes(&["JOSEPH CALL", "Senior Software Engineer Virginia Farm Bureau"])).unwrap();
+
+    let engine = ShaleEngine::new(dir.path().join("cache")).unwrap();
+    let query = format!(
+        r#"
+        FROM source("{}") AS inv
+        JOIN source("{}") AS doc ON CONTAINS(LOWER(doc.text), LOWER(inv.bill_to))
+        WHERE inv.details IS NOT NULL
+        EXTRACT {{ bill_to: STRING, start_date: DATE, end_date: DATE, details: STRING?, amount: CURRENCY }}
+        AGGREGATE SUM(inv.amount) AS total_billed BY inv.bill_to, inv.start_date, inv.end_date, doc.text
+        "#,
+        xlsx.display(),
+        pdf.display()
+    );
+
+    let res = engine.execute(&query).await.unwrap();
+    let client = res.batches[0].column(0).as_any().downcast_ref::<StringArray>().unwrap();
+    let matched_line = res.batches[0].column(3).as_any().downcast_ref::<StringArray>().unwrap();
+    let total = res.batches[0].column(4).as_any().downcast_ref::<Float64Array>().unwrap();
+    assert_eq!(client.value(0), "Virginia Farm Bureau");
+    assert!(matched_line.value(0).contains("Virginia Farm Bureau"));
+    assert!((total.value(0) - 12000.0).abs() < 1e-6);
+}

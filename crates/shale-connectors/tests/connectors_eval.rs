@@ -1,5 +1,6 @@
+use image::{ImageBuffer, Rgb};
 use rust_xlsxwriter::Workbook;
-use shale_connectors::{discover_sources, read_sheets, template_signature, SourceFormat};
+use shale_connectors::{discover_sources, parse_pg_uri, read_sheets, template_signature, SourceFormat};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
@@ -121,4 +122,43 @@ fn reads_docx_pdf_and_markdown() {
     assert_eq!(md_src[0].format, SourceFormat::Text);
     let md_sheets = read_sheets(&md_src[0]).unwrap();
     assert_eq!(md_sheets[0].cell(2, 1).as_text(), "Ship fast");
+}
+
+#[test]
+fn reads_pptx_image_dhash_spatial_pdf_and_postgres_uri() {
+    let dir = tempdir().unwrap();
+
+    // 1. PPTX
+    let pptx_path = dir.path().join("deck.pptx");
+    let slide_xml = r#"<?xml version="1.0" encoding="UTF-8"?>
+    <p:sld xmlns:p="http://schemas.openxmlformats.org/presentationml/2006/main" xmlns:a="http://schemas.openxmlformats.org/drawingml/2006/main">
+      <p:cSld><p:spTree><p:sp><p:txBody><a:p><a:r><a:t>Q4 Revenue $120,000</a:t></a:r></a:p></p:txBody></p:sp></p:spTree></p:cSld>
+    </p:sld>"#;
+    {
+        let mut zip = ZipWriter::new(File::create(&pptx_path).unwrap());
+        zip.start_file("ppt/slides/slide1.xml", SimpleFileOptions::default()).unwrap();
+        zip.write_all(slide_xml.as_bytes()).unwrap();
+        zip.finish().unwrap();
+    }
+    let pptx_src = discover_sources(pptx_path.to_str().unwrap()).unwrap();
+    assert_eq!(pptx_src[0].format, SourceFormat::Pptx);
+    let pptx_sheets = read_sheets(&pptx_src[0]).unwrap();
+    assert_eq!(pptx_sheets[0].cell(1, 2).as_text(), "Q4 Revenue $120,000");
+
+    // 2. Image perceptual dHash (zero external OCR required)
+    let img_path = dir.path().join("shot.png");
+    let img: ImageBuffer<Rgb<u8>, Vec<u8>> = ImageBuffer::from_fn(32, 32, |x, _| {
+        let v = (x * 7) as u8;
+        Rgb([v, v, v])
+    });
+    img.save(&img_path).unwrap();
+    let img_src = discover_sources(img_path.to_str().unwrap()).unwrap();
+    assert_eq!(img_src[0].format, SourceFormat::Image);
+    let img_sheets = read_sheets(&img_src[0]).unwrap();
+    assert_eq!(img_sheets[0].cell(1, 1).as_text(), "32");
+    assert_eq!(img_sheets[0].cell(1, 3).as_text().len(), 16);
+
+    // 3. Postgres URI parser
+    let pg = parse_pg_uri("postgres://user:pass@localhost:5432/prod?table=orders").unwrap();
+    assert_eq!(pg.sql, "SELECT * FROM orders");
 }

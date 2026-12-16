@@ -50,15 +50,21 @@ fn find_header_row(sheet: &RawSheet, schema: &Schema) -> Result<usize> {
 
         let mut matched = 0i32;
         for col_spec in &schema.columns {
-            if row.iter().any(|c| header_score(&c.as_text(), &col_spec.name) >= 50) {
+            if row.iter().any(|c| {
+                let txt = c.as_text();
+                let t = txt.trim();
+                let is_kv = t.split_once(':').is_some_and(|(_, v)| !v.trim().is_empty());
+                !is_kv && header_score(t, &col_spec.name) >= 50
+            }) {
                 matched += 100;
             }
         }
+        let multi_col_bonus = if text_cells >= 2 { 30 } else { 0 };
         let next_has_data = sheet
             .rows
             .get(r + 1)
             .map_or(0, |nr| nr.iter().filter(|c| !c.is_empty()).count() as i32 * 5);
-        let score = matched + (text_cells as i32 * 4) + next_has_data - (r as i32);
+        let score = matched + multi_col_bonus + (text_cells as i32 * 4) + next_has_data - (r as i32);
 
         if best.is_none_or(|(_, b)| score > b) {
             best = Some((r, score));

@@ -1,4 +1,4 @@
-use crate::ast::{AggExpr, AggFunc, JoinClause, OrderBy, QueryAst, SortDir, SourceRef};
+use crate::ast::{AggExpr, AggFunc, CteDef, JoinClause, OrderBy, QueryAst, SortDir, SourceRef, SourceTarget};
 use crate::lexer::{tokenize, Token, TokenKind};
 use shale_types::{ColumnSpec, DataType, ExecutionMode, Result, Schema, ShaleError};
 
@@ -9,7 +9,12 @@ const CLAUSE_KEYWORDS: &[&str] = &[
 pub fn parse_query(input: &str) -> Result<QueryAst> {
     let tokens = tokenize(input)?;
     let mut p = Parser { tokens, idx: 0 };
-    p.parse()
+    let ast = p.parse_body(true)?;
+    p.eat_sym(';');
+    if let Some(tok) = p.peek() {
+        return Err(ShaleError::Syntax { pos: tok.pos, msg: "unexpected trailing token".into() });
+    }
+    Ok(ast)
 }
 
 struct Parser {
@@ -18,7 +23,13 @@ struct Parser {
 }
 
 impl Parser {
-    fn parse(&mut self) -> Result<QueryAst> {
+    fn parse_body(&mut self, allow_ctes: bool) -> Result<QueryAst> {
+        let ctes = if allow_ctes && self.eat_kw("WITH") {
+            self.parse_ctes()?
+        } else {
+            Vec::new()
+        };
+
         self.expect_kw("FROM")?;
         let source = self.parse_source_ref()?;
 
@@ -26,19 +37,24 @@ impl Parser {
         while self.eat_kw("JOIN") {
             let j_src = self.parse_source_ref()?;
             self.expect_kw("ON")?;
-            let on_expr = self.collect_expr_until(&["JOIN", "MODE", "WHERE", "EXTRACT"])?;
+            let on_expr = self.collect_expr_until(&["JOIN", "MODE", "WHERE", "EXTRACT", "AGGREGATE", "ORDER", "LIMIT", "WITH"], true)?;
             joins.push(JoinClause { source: j_src, on_expr });
         }
 
         let mode = if self.eat_kw("MODE") { self.parse_mode()? } else { ExecutionMode::Strict };
         let where_clause = if self.eat_kw("WHERE") {
-            Some(self.collect_expr_until(&["EXTRACT"])?)
+            Some(self.collect_expr_until(&["EXTRACT", "AGGREGATE", "ORDER", "LIMIT", "WITH"], true)?)
         } else {
             None
         };
 
-        self.expect_kw("EXTRACT")?;
-        let extract = self.parse_extract_schema()?;
+        let extract = if self.eat_kw("EXTRACT") {
+            self.parse_extract_schema()?
+        } else if matches!(source.target, SourceTarget::Cte(_)) {
+            Schema::new(Vec::new())
+        } else {
+            return Err(self.err_here("expected 'EXTRACT'"));
+        };
 
         let (aggregates, group_by) = if self.eat_kw("AGGREGATE") {
             self.parse_aggregate()?
@@ -47,7 +63,7 @@ impl Parser {
         };
 
         let having = if self.eat_kw("HAVING") {
-            Some(self.collect_expr_until(&["ORDER", "LIMIT", "WITH"])?)
+            Some(self.collect_expr_until(&["ORDER", "LIMIT", "WITH"], true)?)
         } else {
             None
         };
@@ -68,12 +84,8 @@ impl Parser {
             false
         };
 
-        self.eat_sym(';');
-        if let Some(tok) = self.peek() {
-            return Err(ShaleError::Syntax { pos: tok.pos, msg: "unexpected trailing token".into() });
-        }
-
         Ok(QueryAst {
+            ctes,
             source,
             joins,
             mode,
@@ -88,13 +100,33 @@ impl Parser {
         })
     }
 
+    fn parse_ctes(&mut self) -> Result<Vec<CteDef>> {
+        let mut ctes = Vec::new();
+        loop {
+            let name = self.expect_ident()?;
+            self.expect_kw("AS")?;
+            self.expect_sym('(')?;
+            let query = self.parse_body(false)?;
+            self.expect_sym(')')?;
+            ctes.push(CteDef { name, query });
+            if !self.eat_sym(',') {
+                break;
+            }
+        }
+        Ok(ctes)
+    }
+
     fn parse_source_ref(&mut self) -> Result<SourceRef> {
-        self.expect_kw("source")?;
-        self.expect_sym('(')?;
-        let uri = self.expect_str()?;
-        self.expect_sym(')')?;
+        let target = if self.eat_kw("source") {
+            self.expect_sym('(')?;
+            let uri = self.expect_str()?;
+            self.expect_sym(')')?;
+            SourceTarget::Uri(uri)
+        } else {
+            SourceTarget::Cte(self.expect_ident()?)
+        };
         let alias = if self.eat_kw("AS") { Some(self.expect_ident()?) } else { None };
-        Ok(SourceRef { uri, alias })
+        Ok(SourceRef { target, alias })
     }
 
     fn parse_mode(&mut self) -> Result<ExecutionMode> {
@@ -195,7 +227,7 @@ impl Parser {
         Ok(items)
     }
 
-    fn collect_expr_until(&mut self, stop_kws: &[&str]) -> Result<String> {
+    fn collect_expr_until(&mut self, stop_kws: &[&str], stop_on_rparen: bool) -> Result<String> {
         let mut parts = Vec::new();
         let mut depth = 0usize;
         while let Some(tok) = self.peek() {
@@ -205,7 +237,9 @@ impl Parser {
                 {
                     break;
                 }
-                if matches!(tok.kind, TokenKind::Symbol(';')) {
+                if matches!(tok.kind, TokenKind::Symbol(';'))
+                    || (stop_on_rparen && matches!(tok.kind, TokenKind::Symbol(')')))
+                {
                     break;
                 }
             }

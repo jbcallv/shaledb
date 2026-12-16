@@ -1,11 +1,13 @@
-use crate::ast::{AggFunc, QueryAst, SortDir};
+use crate::ast::{AggFunc, QueryAst, SortDir, SourceRef, SourceTarget};
 use shale_types::{ExecutionMode, Schema};
+use std::collections::HashMap;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueryPlan {
-    pub primary_uri: String,
+    pub ctes: Vec<(String, QueryPlan)>,
+    pub primary_target: SourceTarget,
     pub primary_alias: String,
-    pub joins: Vec<(String, String, String)>,
+    pub joins: Vec<(SourceTarget, String, String)>,
     pub mode: ExecutionMode,
     pub extract: Schema,
     pub semantic_predicates: Vec<String>,
@@ -15,22 +17,39 @@ pub struct QueryPlan {
 }
 
 pub fn plan_query(ast: &QueryAst) -> QueryPlan {
-    let primary_alias = ast.source.alias.clone().unwrap_or_else(|| "src".into());
-    let joins: Vec<(String, String, String)> = ast
+    let ctes: Vec<(String, QueryPlan)> = ast
+        .ctes
+        .iter()
+        .map(|c| (c.name.clone(), plan_with_ctes(&c.query, &HashMap::new())))
+        .collect();
+    let cte_schemas: HashMap<String, Schema> = ctes
+        .iter()
+        .map(|(n, p)| (n.clone(), p.extract.clone()))
+        .collect();
+    let mut plan = plan_with_ctes(ast, &cte_schemas);
+    plan.ctes = ctes;
+    plan
+}
+
+fn plan_with_ctes(ast: &QueryAst, cte_schemas: &HashMap<String, Schema>) -> QueryPlan {
+    let primary_alias = default_alias(&ast.source, "src");
+    let joins: Vec<(SourceTarget, String, String)> = ast
         .joins
         .iter()
         .enumerate()
         .map(|(i, j)| {
-            let alias = j.source.alias.clone().unwrap_or_else(|| format!("j{i}"));
-            (j.source.uri.clone(), alias, j.on_expr.clone())
+            let fallback = format!("j{i}");
+            let alias = default_alias(&j.source, &fallback);
+            (j.source.clone().target, alias, j.on_expr.clone())
         })
         .collect();
 
     let (semantic_predicates, sql_where) = split_where(ast.where_clause.as_deref());
-    let sql_query = build_sql(ast, &primary_alias, &joins, sql_where.as_deref());
+    let sql_query = build_sql(ast, &primary_alias, &joins, sql_where.as_deref(), cte_schemas);
 
     QueryPlan {
-        primary_uri: ast.source.uri.clone(),
+        ctes: Vec::new(),
+        primary_target: ast.source.target.clone(),
         primary_alias,
         joins,
         mode: ast.mode,
@@ -39,6 +58,16 @@ pub fn plan_query(ast: &QueryAst) -> QueryPlan {
         sql_where,
         sql_query,
         with_provenance: ast.with_provenance,
+    }
+}
+
+fn default_alias(src: &SourceRef, fallback: &str) -> String {
+    if let Some(a) = &src.alias {
+        return a.clone();
+    }
+    match &src.target {
+        SourceTarget::Cte(name) => name.clone(),
+        SourceTarget::Uri(_) => fallback.to_string(),
     }
 }
 
@@ -61,33 +90,36 @@ fn split_where(raw: Option<&str>) -> (Vec<String>, Option<String>) {
 }
 
 fn extract_semantic_call(clause: &str) -> Option<String> {
-    let upper = clause.to_ascii_uppercase();
-    if !upper.starts_with("SEMANTIC") {
+    if !clause.to_ascii_uppercase().starts_with("SEMANTIC") {
         return None;
     }
     let open = clause.find('(')?;
     let close = clause.rfind(')')?;
-    let inner = clause[open + 1..close].trim();
-    Some(inner.trim_matches('\'').trim_matches('"').to_string())
+    Some(clause[open + 1..close].trim().trim_matches('\'').trim_matches('"').to_string())
 }
 
 fn build_sql(
     ast: &QueryAst,
     primary_alias: &str,
-    joins: &[(String, String, String)],
+    joins: &[(SourceTarget, String, String)],
     sql_where: Option<&str>,
+    cte_schemas: &HashMap<String, Schema>,
 ) -> String {
     let select_list = if ast.aggregates.is_empty() {
-        let mut cols: Vec<String> = ast
-            .extract
-            .columns
-            .iter()
-            .map(|c| format!("{primary_alias}.{}", c.name))
-            .collect();
-        if ast.with_provenance {
-            cols.push(format!("{primary_alias}._provenance"));
+        if ast.extract.columns.is_empty() {
+            format!("{primary_alias}.*")
+        } else {
+            let mut cols: Vec<String> = ast
+                .extract
+                .columns
+                .iter()
+                .map(|c| resolve_col_ref(&c.name, &ast.source.target, primary_alias, joins, cte_schemas))
+                .collect();
+            if ast.with_provenance {
+                cols.push(format!("{primary_alias}._provenance"));
+            }
+            cols.join(", ")
         }
-        cols.join(", ")
     } else {
         let mut items: Vec<String> = ast.group_by.clone();
         for agg in &ast.aggregates {
@@ -128,4 +160,29 @@ fn build_sql(
         sql.push_str(&format!(" LIMIT {lim}"));
     }
     sql
+}
+
+fn resolve_col_ref(
+    col: &str,
+    primary_target: &SourceTarget,
+    primary_alias: &str,
+    joins: &[(SourceTarget, String, String)],
+    cte_schemas: &HashMap<String, Schema>,
+) -> String {
+    if matches!(primary_target, SourceTarget::Uri(_)) || joins.is_empty() {
+        return format!("{primary_alias}.{col}");
+    }
+    if let SourceTarget::Cte(name) = primary_target
+        && cte_schemas.get(name).is_some_and(|s| s.columns.iter().any(|c| c.name == col))
+    {
+        return format!("{primary_alias}.{col}");
+    }
+    for (target, alias, _) in joins {
+        if let SourceTarget::Cte(name) = target
+            && cte_schemas.get(name).is_some_and(|s| s.columns.iter().any(|c| c.name == col))
+        {
+            return format!("{alias}.{col}");
+        }
+    }
+    col.to_string()
 }

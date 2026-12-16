@@ -1,5 +1,6 @@
 use crate::discover::{SourceFile, SourceFormat};
-use crate::document::{read_docx, read_image, read_pdf, read_text};
+use crate::document::{read_docx, read_image, read_pdf, read_pptx, read_text};
+use crate::postgres::read_postgres_async;
 use crate::sheet::{RawCell, RawSheet};
 use calamine::{open_workbook_auto, Data, Reader};
 use serde_json::Value as JsonVal;
@@ -14,8 +15,14 @@ pub fn read_sheets(source: &SourceFile) -> Result<Vec<RawSheet>> {
         SourceFormat::Json => read_json(source),
         SourceFormat::Pdf => read_pdf(source),
         SourceFormat::Docx => read_docx(source),
+        SourceFormat::Pptx => read_pptx(source),
         SourceFormat::Text => read_text(source),
         SourceFormat::Image => read_image(source),
+        SourceFormat::Postgres => {
+            let handle = tokio::runtime::Handle::try_current()
+                .map_err(|e| ShaleError::Connector(format!("postgres requires tokio runtime: {e}")))?;
+            tokio::task::block_in_place(|| handle.block_on(read_postgres_async(source)))
+        }
     }
 }
 

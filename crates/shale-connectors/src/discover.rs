@@ -2,6 +2,7 @@ use serde::{Deserialize, Serialize};
 use shale_types::{Result, ShaleError};
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::time::UNIX_EPOCH;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum SourceFormat {
@@ -10,8 +11,18 @@ pub enum SourceFormat {
     Json,
     Pdf,
     Docx,
+    Pptx,
     Text,
     Image,
+    Postgres,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct FileEntry {
+    pub path: PathBuf,
+    pub format: SourceFormat,
+    pub size_bytes: u64,
+    pub mtime_nanos: u128,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -21,7 +32,16 @@ pub struct SourceFile {
     pub content_hash: String,
 }
 
-pub fn discover_sources(pattern: &str) -> Result<Vec<SourceFile>> {
+pub fn discover_entries(pattern: &str) -> Result<Vec<FileEntry>> {
+    if pattern.starts_with("postgres://") || pattern.starts_with("postgresql://") {
+        return Ok(vec![FileEntry {
+            path: PathBuf::from(pattern),
+            format: SourceFormat::Postgres,
+            size_bytes: 0,
+            mtime_nanos: 0,
+        }]);
+    }
+
     let entries = glob::glob(pattern).map_err(|e| ShaleError::Connector(e.to_string()))?;
     let mut files = Vec::new();
     for entry in entries {
@@ -30,9 +50,18 @@ pub fn discover_sources(pattern: &str) -> Result<Vec<SourceFile>> {
             continue;
         }
         if let Some(format) = detect_format(&path) {
-            let bytes = fs::read(&path)?;
-            let content_hash = blake3::hash(&bytes).to_hex().to_string();
-            files.push(SourceFile { path, format, content_hash });
+            let meta = fs::metadata(&path)?;
+            let mtime_nanos = meta
+                .modified()
+                .ok()
+                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+                .map_or(0, |d| d.as_nanos());
+            files.push(FileEntry {
+                path,
+                format,
+                size_bytes: meta.len(),
+                mtime_nanos,
+            });
         }
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
@@ -40,6 +69,25 @@ pub fn discover_sources(pattern: &str) -> Result<Vec<SourceFile>> {
         return Err(ShaleError::Connector(format!("no supported sources matched '{pattern}'")));
     }
     Ok(files)
+}
+
+pub fn discover_sources(pattern: &str) -> Result<Vec<SourceFile>> {
+    discover_entries(pattern)?
+        .into_iter()
+        .map(|e| {
+            let content_hash = if e.format == SourceFormat::Postgres {
+                blake3::hash(e.path.to_string_lossy().as_bytes()).to_hex().to_string()
+            } else {
+                hash_file(&e.path)?
+            };
+            Ok(SourceFile { path: e.path, format: e.format, content_hash })
+        })
+        .collect()
+}
+
+pub fn hash_file(path: &Path) -> Result<String> {
+    let bytes = fs::read(path)?;
+    Ok(blake3::hash(&bytes).to_hex().to_string())
 }
 
 fn detect_format(path: &Path) -> Option<SourceFormat> {
@@ -50,8 +98,9 @@ fn detect_format(path: &Path) -> Option<SourceFormat> {
         "json" | "jsonl" => Some(SourceFormat::Json),
         "pdf" => Some(SourceFormat::Pdf),
         "docx" => Some(SourceFormat::Docx),
+        "pptx" => Some(SourceFormat::Pptx),
         "txt" | "md" | "log" => Some(SourceFormat::Text),
-        "png" | "jpg" | "jpeg" | "webp" | "tiff" => Some(SourceFormat::Image),
+        "png" | "jpg" | "jpeg" | "webp" | "tiff" | "bmp" => Some(SourceFormat::Image),
         _ => None,
     }
 }

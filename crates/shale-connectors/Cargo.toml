@@ -9,15 +9,20 @@ blake3.workspace = true
 calamine.workspace = true
 csv.workspace = true
 glob.workspace = true
+image.workspace = true
+lopdf.workspace = true
 pdf-extract.workspace = true
 quick-xml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 shale-types = { path = "../shale-types" }
+tokio.workspace = true
+tokio-postgres.workspace = true
 ureq.workspace = true
 zip.workspace = true
 
 [dev-dependencies]
+image.workspace = true
 rust_xlsxwriter.workspace = true
 tempfile = "3.14"
 zip.workspace = true

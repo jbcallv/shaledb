@@ -1,17 +1,22 @@
 use crate::discover::SourceFile;
+use crate::pdf_spatial::extract_spatial_tables;
 use crate::sheet::{RawCell, RawSheet};
 use base64::Engine;
+use image::imageops::FilterType;
 use quick_xml::events::Event;
 use quick_xml::Reader as XmlReader;
 use serde_json::{json, Value as JsonVal};
 use shale_types::{Result, ShaleError};
 use std::fs::{self, File};
 use std::io::Read;
+use std::path::Path;
 use std::process::Command;
 use zip::ZipArchive;
 
 pub fn read_pdf(source: &SourceFile) -> Result<Vec<RawSheet>> {
     let bytes = fs::read(&source.path)?;
+    let mut sheets = extract_spatial_tables(&bytes, &source.path.display().to_string(), &source.content_hash);
+
     let pages = pdf_extract::extract_text_from_mem_by_pages(&bytes)
         .map_err(|e| ShaleError::Connector(format!("pdf read failed: {e}")))?;
 
@@ -30,12 +35,13 @@ pub fn read_pdf(source: &SourceFile) -> Result<Vec<RawSheet>> {
         }
     }
 
-    Ok(vec![RawSheet {
+    sheets.push(RawSheet {
         source_uri: source.path.display().to_string(),
         content_hash: source.content_hash.clone(),
         sheet_name: "pdf".into(),
         rows,
-    }])
+    });
+    Ok(sheets)
 }
 
 pub fn read_docx(source: &SourceFile) -> Result<Vec<RawSheet>> {
@@ -76,6 +82,49 @@ pub fn read_docx(source: &SourceFile) -> Result<Vec<RawSheet>> {
     Ok(sheets)
 }
 
+pub fn read_pptx(source: &SourceFile) -> Result<Vec<RawSheet>> {
+    let file = File::open(&source.path)?;
+    let mut archive = ZipArchive::new(file).map_err(|e| ShaleError::Connector(e.to_string()))?;
+
+    let mut slide_names: Vec<(usize, String)> = archive
+        .file_names()
+        .filter_map(|name_res| {
+            let name = name_res.ok()?;
+            let num_str = name.strip_prefix("ppt/slides/slide")?.strip_suffix(".xml")?;
+            let num = num_str.parse::<usize>().ok()?;
+            Some((num, name.to_string()))
+        })
+        .collect();
+    slide_names.sort_by_key(|(n, _)| *n);
+
+    let mut rows = vec![vec![
+        RawCell::Str("slide".into()),
+        RawCell::Str("line".into()),
+        RawCell::Str("text".into()),
+    ]];
+    for (num, name) in slide_names {
+        let mut xml = String::new();
+        archive
+            .by_name(&name)
+            .map_err(|e| ShaleError::Connector(e.to_string()))?
+            .read_to_string(&mut xml)?;
+        for (l_idx, text) in extract_xml_paragraphs(&xml)?.into_iter().enumerate() {
+            rows.push(vec![
+                RawCell::Int(num as i64),
+                RawCell::Int((l_idx + 1) as i64),
+                RawCell::Str(text),
+            ]);
+        }
+    }
+
+    Ok(vec![RawSheet {
+        source_uri: source.path.display().to_string(),
+        content_hash: source.content_hash.clone(),
+        sheet_name: "slides".into(),
+        rows,
+    }])
+}
+
 pub fn read_text(source: &SourceFile) -> Result<Vec<RawSheet>> {
     let raw = fs::read_to_string(&source.path)?;
     let mut rows = vec![vec![RawCell::Str("line".into()), RawCell::Str("text".into())]];
@@ -91,41 +140,90 @@ pub fn read_text(source: &SourceFile) -> Result<Vec<RawSheet>> {
 }
 
 pub fn read_image(source: &SourceFile) -> Result<Vec<RawSheet>> {
-    let text = if let Some(ocr) = try_tesseract(&source.path)? {
-        ocr
-    } else if let Some(vlm) = try_vision_llm(&source.path)? {
-        vlm
-    } else {
-        return Err(ShaleError::Connector(
-            "image OCR requires `tesseract` on PATH or SHALE_LLM_KEY for vision extraction".into(),
-        ));
-    };
+    let img = image::open(&source.path).map_err(|e| ShaleError::Connector(format!("image decode: {e}")))?;
+    let width = img.width() as i64;
+    let height = img.height() as i64;
+    let dhash = compute_dhash(&img);
+    let ocr_text = run_configured_ocr(&source.path)?.unwrap_or_default();
+    let file_name = source
+        .path
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("")
+        .to_string();
 
-    let mut rows = vec![vec![RawCell::Str("line".into()), RawCell::Str("text".into())]];
-    for (i, line) in text.lines().map(str::trim).filter(|l| !l.is_empty()).enumerate() {
-        rows.push(vec![RawCell::Int((i + 1) as i64), RawCell::Str(line.to_string())]);
-    }
+    let rows = vec![
+        vec![
+            RawCell::Str("file".into()),
+            RawCell::Str("width".into()),
+            RawCell::Str("height".into()),
+            RawCell::Str("dhash".into()),
+            RawCell::Str("text".into()),
+        ],
+        vec![
+            RawCell::Str(file_name),
+            RawCell::Int(width),
+            RawCell::Int(height),
+            RawCell::Str(dhash),
+            RawCell::Str(ocr_text.trim().to_string()),
+        ],
+    ];
+
     Ok(vec![RawSheet {
         source_uri: source.path.display().to_string(),
         content_hash: source.content_hash.clone(),
-        sheet_name: "image_ocr".into(),
+        sheet_name: "image".into(),
         rows,
     }])
 }
 
-fn try_tesseract(path: &std::path::Path) -> Result<Option<String>> {
-    let out = match Command::new("tesseract").arg(path).arg("stdout").output() {
+pub fn compute_dhash(img: &image::DynamicImage) -> String {
+    let small = img.grayscale().resize_exact(9, 8, FilterType::Triangle).to_luma8();
+    let mut bits: u64 = 0;
+    for y in 0..8 {
+        for x in 0..8 {
+            let left = small.get_pixel(x, y)[0];
+            let right = small.get_pixel(x + 1, y)[0];
+            if left > right {
+                bits |= 1 << (y * 8 + x);
+            }
+        }
+    }
+    format!("{bits:016x}")
+}
+
+fn run_configured_ocr(path: &Path) -> Result<Option<String>> {
+    let mode = std::env::var("SHALE_OCR").unwrap_or_else(|_| "auto".into());
+    match mode.to_ascii_lowercase().as_str() {
+        "none" => Ok(None),
+        "tesseract" => try_cmd_ocr("tesseract", &[path.to_str().unwrap_or(""), "stdout"]),
+        "vision" => try_vision_llm(path),
+        custom if custom.starts_with("cmd:") => {
+            let bin = custom.trim_start_matches("cmd:");
+            try_cmd_ocr(bin, &[path.to_str().unwrap_or("")])
+        }
+        _ => {
+            if let Some(txt) = try_cmd_ocr("tesseract", &[path.to_str().unwrap_or(""), "stdout"])? {
+                return Ok(Some(txt));
+            }
+            try_vision_llm(path)
+        }
+    }
+}
+
+fn try_cmd_ocr(bin: &str, args: &[&str]) -> Result<Option<String>> {
+    let out = match Command::new(bin).args(args).output() {
         Ok(o) => o,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(ShaleError::Connector(e.to_string())),
     };
     if !out.status.success() {
-        return Err(ShaleError::Connector(String::from_utf8_lossy(&out.stderr).into_owned()));
+        return Ok(None);
     }
     Ok(Some(String::from_utf8_lossy(&out.stdout).into_owned()))
 }
 
-fn try_vision_llm(path: &std::path::Path) -> Result<Option<String>> {
+fn try_vision_llm(path: &Path) -> Result<Option<String>> {
     let Ok(api_key) = std::env::var("SHALE_LLM_KEY") else { return Ok(None) };
     let endpoint = std::env::var("SHALE_LLM_URL")
         .unwrap_or_else(|_| "https://api.openai.com/v1/chat/completions".into());
@@ -157,8 +255,33 @@ fn try_vision_llm(path: &std::path::Path) -> Result<Option<String>> {
     let text = resp
         .pointer("/choices/0/message/content")
         .and_then(JsonVal::as_str)
-        .ok_or_else(|| ShaleError::Connector("empty vision response".into()))?;
+        .unwrap_or("");
     Ok(Some(text.to_string()))
+}
+
+fn extract_xml_paragraphs(xml: &str) -> Result<Vec<String>> {
+    let mut reader = XmlReader::from_str(xml);
+    let mut paragraphs = Vec::new();
+    let mut cur = String::new();
+    let mut in_text = false;
+
+    loop {
+        match reader.read_event() {
+            Ok(Event::Start(e)) if e.local_name().as_ref() == "p" => cur.clear(),
+            Ok(Event::Start(e)) if e.local_name().as_ref() == "t" => in_text = true,
+            Ok(Event::Text(t)) if in_text => cur.push_str(t.as_ref()),
+            Ok(Event::End(e)) if e.local_name().as_ref() == "t" => in_text = false,
+            Ok(Event::End(e)) if e.local_name().as_ref() == "p" => {
+                if !cur.trim().is_empty() {
+                    paragraphs.push(cur.trim().to_string());
+                }
+            }
+            Ok(Event::Eof) => break,
+            Err(e) => return Err(ShaleError::Connector(e.to_string())),
+            _ => {}
+        }
+    }
+    Ok(paragraphs)
 }
 
 type DocxTable = Vec<Vec<RawCell>>;

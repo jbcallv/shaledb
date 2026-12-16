@@ -4,13 +4,16 @@ version.workspace = true
 edition.workspace = true
 
 [dependencies]
+blake3.workspace = true
 datafusion.workspace = true
+rayon.workspace = true
 shale-cache = { path = "../shale-cache" }
 shale-connectors = { path = "../shale-connectors" }
 shale-lang = { path = "../shale-lang" }
 shale-synthesizer = { path = "../shale-synthesizer" }
 shale-types = { path = "../shale-types" }
 shale-verifier = { path = "../shale-verifier" }
+strsim.workspace = true
 tokio.workspace = true
 
 [dev-dependencies]

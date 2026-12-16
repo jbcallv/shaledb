@@ -1,8 +1,14 @@
 use shale_types::{ExecutionMode, Schema};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
+pub enum SourceTarget {
+    Uri(String),
+    Cte(String),
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SourceRef {
-    pub uri: String,
+    pub target: SourceTarget,
     pub alias: Option<String>,
 }
 
@@ -10,6 +16,12 @@ pub struct SourceRef {
 pub struct JoinClause {
     pub source: SourceRef,
     pub on_expr: String,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct CteDef {
+    pub name: String,
+    pub query: QueryAst,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -42,6 +54,7 @@ pub struct OrderBy {
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueryAst {
+    pub ctes: Vec<CteDef>,
     pub source: SourceRef,
     pub joins: Vec<JoinClause>,
     pub mode: ExecutionMode,

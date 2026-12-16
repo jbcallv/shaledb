@@ -1,6 +1,7 @@
 mod commands;
 mod format;
 mod mcp;
+mod server;
 
 use clap::{Parser, Subcommand, ValueEnum};
 use std::path::PathBuf;
@@ -38,6 +39,10 @@ enum Command {
         #[arg(long)]
         schema: String,
     },
+    Serve {
+        #[arg(long, default_value = "127.0.0.1:8080")]
+        addr: String,
+    },
     Mcp,
 }
 
@@ -48,6 +53,7 @@ async fn main() -> ExitCode {
         Command::Query { query, format } => commands::run_query(&cli.cache_dir, &query, format).await,
         Command::Inspect { pattern } => commands::run_inspect(&pattern),
         Command::Verify { pattern, schema } => commands::run_verify(&pattern, &schema),
+        Command::Serve { addr } => server::serve_http(&cli.cache_dir, &addr).await,
         Command::Mcp => mcp::serve(&cli.cache_dir).await,
     };
 

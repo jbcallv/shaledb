@@ -207,6 +207,7 @@ shaledb/
 │   └── shale-cli          CLI, HTTP server, and stdio MCP server
 ├── studio/                SvelteKit Financial Dashboard + SQL Query Studio
 ├── docs-site/             SvelteKit static documentation site (configured via netlify.toml)
+├── landing-page/          SvelteKit marketing site for shaledb.com (Netlify base dir: landing-page)
 └── docs/                  Markdown human reference (docs/GUIDE.md) & agent spec (AGENTS.md)
 ```
 
@@ -216,3 +217,7 @@ shaledb/
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
+
+## License
+
+ShaleDB is open source under the [Apache License 2.0](LICENSE). You can use, modify and distribute it, including commercially, as long as you keep the license and copyright notices.

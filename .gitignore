@@ -5,6 +5,9 @@ Cargo.lock
 studio/node_modules/
 studio/.svelte-kit/
 studio/build/
+docs-site/node_modules/
+docs-site/.svelte-kit/
+docs-site/build/
 test_data/
 
 test_data/

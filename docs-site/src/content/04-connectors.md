@@ -1,0 +1,80 @@
+---
+title: Connectors & Storage
+slug: connectors
+section: Connectors & Storage
+order: 4
+description: Query local spreadsheets, PDFs, DOCX, PPTX, images, Google Drive, Dropbox, HTTP, and Postgres.
+---
+
+# Connectors & Storage
+
+ShaleDB discovers and reads sources natively without upfront ETL.
+
+## Local Files & Globs
+
+Any standard filesystem glob works inside `source("...")`:
+
+```sql
+FROM source("./finance/**/*.xlsx")
+FROM source("./exports/*.csv")
+FROM source("./logs/*.jsonl")
+```
+
+Supported formats: `.xlsx`, `.xls` (including HTML-disguised `.xls` exports), `.ods`, `.csv`, `.tsv`, `.json`, `.jsonl`, `.pdf`, `.docx`, `.pptx`, `.txt`, `.md`, `.log`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.tiff`, `.bmp`.
+
+## PDFs, Word & PowerPoint
+
+* **`.pdf`:** Extracts both a clean `(page: INT, line: INT, text: STRING)` sheet via `pdf-extract` and 2D `(x, y)` coordinate-clustered tables (`pdf_table_p{n}`) via `lopdf` (automatically filtering unmapped CID glyph streams).
+* **`.docx`:** Extracts paragraphs (`document`: `line, text`) and every Word `<w:tbl>` (`table_1`, `table_2`, ...).
+* **`.pptx`:** Extracts slide text (`slides`: `slide, line, text`).
+
+## Images, Screenshots & Receipts
+
+Every image decodes in pure Rust via `image` into a queryable table with zero external dependencies:
+
+```sql
+FROM source("./receipts/*.jpg") AS img
+WHERE HAMMING_DIST(img.dhash, "00000c0c0e0c0800") <= 10
+EXTRACT { file: STRING, width: INT, height: INT, dhash: STRING, text: STRING? }
+ORDER BY img.file ASC
+```
+
+If `tesseract` is on `PATH` or `SHALE_OCR=vision` with `SHALE_LLM_KEY` is set, the `text` column automatically populates with OCR output.
+
+## Cloud Connectors (`gdrive://`, `dropbox://`, `https://`)
+
+Remote files sync incrementally into `.shale_cache/remote/` using `ETag` / `md5Checksum` / `content_hash`:
+
+```sql
+-- Google Drive folder or file ID (exports Google Sheets -> .xlsx, Docs -> .docx)
+FROM source("gdrive://1A2B3C4D5E_FOLDER_ID")
+EXTRACT { vendor: STRING, amount: CURRENCY }
+
+-- Dropbox path
+FROM source("dropbox:///finance/2026")
+EXTRACT { vendor: STRING, amount: CURRENCY }
+
+-- Direct HTTP/HTTPS or presigned S3 URL
+FROM source("https://example.com/q4_report.csv")
+EXTRACT { region: STRING, revenue: CURRENCY }
+```
+
+## Live PostgreSQL Federation
+
+Query live PostgreSQL tables or custom SQL via pure-Rust `tokio-postgres` (`?table=...` or `?query=...`) and join them directly with local files:
+
+```sql
+WITH
+  pg AS (
+    FROM source("postgres://user:pass@localhost:5432/prod?table=vendors")
+    EXTRACT { vendor_name: STRING, tier: STRING }
+  ),
+  inv AS (
+    FROM source("./invoices/*.xlsx")
+    WHERE details IS NOT NULL
+    EXTRACT { bill_to: STRING, details: STRING?, amount: CURRENCY }
+  )
+FROM inv
+JOIN pg ON FUZZY_MATCH(inv.bill_to, pg.vendor_name, 0.85)
+AGGREGATE SUM(inv.amount) AS total_spend BY pg.vendor_name, pg.tier
+```

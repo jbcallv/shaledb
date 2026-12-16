@@ -1,0 +1,89 @@
+---
+title: HTTP API & MCP Server
+slug: api
+section: Deployment & API
+order: 5
+description: Embed ShaleDB behind web apps, backend services, and AI agents over HTTP JSON or stdio MCP.
+---
+
+# HTTP API & MCP Server
+
+Start the persistent server to keep the `redb` catalog and DataFusion runtime warm:
+
+```zsh
+./target/release/shale serve --addr 127.0.0.1:8080
+```
+
+## Endpoints
+
+### `GET /health`
+Returns server health and version:
+```json
+{ "status": "ok", "version": "0.3.0" }
+```
+
+### `GET /connectors`
+Reports active capabilities (`local`, `postgres`, `http`, `gdrive`, `dropbox`, `ocr`).
+
+### `POST /inspect`
+Discovers matching files, sheet dimensions, `template_id` fingerprints, and the first 15 rows per sheet:
+
+```zsh
+curl -s http://127.0.0.1:8080/inspect \
+  -H "Content-Type: application/json" \
+  -d '{"pattern":"./test_data/*.xlsx"}'
+```
+
+### `POST /verify`
+Runs structural synthesis and `STRICT` `TotalCheck` proofs without executing an analytical query:
+
+```zsh
+curl -s http://127.0.0.1:8080/verify \
+  -H "Content-Type: application/json" \
+  -d '{"pattern":"./test_data/invoice*.xlsx","schema":"details:STRING?,amount:CURRENCY"}'
+```
+
+### `POST /query`
+Executes a `ShaleQL` query and returns typed columns, rows, verification reports, and latency stats:
+
+```zsh
+curl -s http://127.0.0.1:8080/query \
+  -H "Content-Type: application/json" \
+  -d '{
+    "query": "FROM source(\"./test_data/invoice*.xlsx\") AS inv MODE STRICT WHERE inv.details IS NOT NULL EXTRACT { bill_to: STRING, amount: CURRENCY }"
+  }'
+```
+
+Optional fields on `/inspect`, `/verify`, and `/query`:
+* `"gdrive_token"`: per-request Google Drive OAuth token
+* `"dropbox_token"`: per-request Dropbox access token
+
+## TypeScript / Backend API Client
+
+```ts
+export async function queryShale(query: string) {
+  const res = await fetch('http://127.0.0.1:8080/query', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ query })
+  });
+  const data = await res.json();
+  if (!res.ok) throw new Error(data.error);
+  return data; // { columns, rows, verifications, stats }
+}
+```
+
+## Stdio MCP Server (For AI Agents)
+
+Add `shale mcp` to Claude Desktop, Cursor, or any MCP client to expose `shale_query`:
+
+```json
+{
+  "mcpServers": {
+    "shaledb": {
+      "command": "/path/to/shaledb/target/release/shale",
+      "args": ["mcp"]
+    }
+  }
+}
+```

@@ -1,0 +1,25 @@
+-- Three years of firm revenue from two spreadsheets with different layouts.
+-- 2000/2001 come from one ranking (headers "FirmName", "2001 Revenue"),
+-- 2002 from another ("Firm Name", "2002 Revenue"). Firm names are spelled
+-- differently between the two, so they are joined with a fuzzy match.
+WITH
+  y2001 AS (
+    FROM source("./data/revenue/fin_rank.xls")
+    MODE SEMANTIC
+    EXTRACT {
+      firm:     STRING FROM "FirmName",
+      rev_2001: CURRENCY FROM "2001 Revenue",
+      rev_2000: CURRENCY? FROM "2000 Revenue"
+    }
+  ),
+  y2002 AS (
+    FROM source("./data/revenue/IndustrySectorFinancial.xls")
+    MODE STRICT
+    EXTRACT {
+      firm:     STRING FROM "Firm Name",
+      rev_2002: CURRENCY FROM "2002 Revenue"
+    }
+  )
+FROM y2001
+JOIN y2002 ON FUZZY_MATCH(y2001.firm, y2002.firm, 0.92)
+EXTRACT { firm: STRING, rev_2000: CURRENCY?, rev_2001: CURRENCY, rev_2002: CURRENCY }

@@ -1,0 +1,12 @@
+-- Per-company totals from a state workforce-training report: what each employer
+-- would have paid at public prices vs. what it paid through the program.
+FROM source("./data/training/02rise.xls")
+MODE SEMANTIC
+EXTRACT {
+  company_name:       STRING,
+  class_participants: INT?,
+  total_public_cost:  CURRENCY?,
+  total_rise_cost:    CURRENCY?,
+  total_rise_savings: CURRENCY?
+}
+WITH PROVENANCE

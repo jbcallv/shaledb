@@ -1,0 +1,10 @@
+-- The same 2001 ranking read in QUARANTINE mode: every cell must match its type.
+-- One row says "n/a" where a number belongs, so the file is set aside instead of
+-- quietly turning into a zero.
+FROM source("./data/revenue/fin_rank.xls")
+MODE QUARANTINE
+EXTRACT {
+  firm:     STRING FROM "FirmName",
+  rev_2001: CURRENCY FROM "2001 Revenue",
+  rev_2000: CURRENCY FROM "2000 Revenue"
+}

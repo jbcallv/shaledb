@@ -1,0 +1,135 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Ledger on Shale · no-ETL finance demo</title>
+  <link rel="icon" href="/static/favicon.svg" type="image/svg+xml" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="/static/style.css" />
+  <script src="/static/vendor/chart.umd.min.js" defer></script>
+  <script src="/static/app.js" defer></script>
+</head>
+<body>
+  <header class="top">
+    <div class="wrap bar">
+      <a class="brand" href="/" aria-label="Ledger on Shale home">
+        <svg width="26" height="26" viewBox="0 0 32 32" aria-hidden="true"><path d="M7 6h21l-3.5 5.5H3.5z" fill="#F0A35E"/><path d="M10 13.25h21l-3.5 5.5H6.5z" fill="#F0A35E" opacity=".62"/><path d="M7 20.5h21L24.5 26H3.5z" fill="#F0A35E" opacity=".34"/></svg>
+        <span>Ledger <em>on Shale</em></span>
+      </a>
+      <div class="status">
+        <span id="engine" class="pill off">Engine…</span>
+        <span id="lake" class="dim mono small"></span>
+        <a class="dim small" href="https://docs.shaledb.com" target="_blank" rel="noopener">Docs ↗</a>
+      </div>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <section class="hero">
+      <p class="eyebrow">No ETL · no database · no import step</p>
+      <h1>These dashboards read raw spreadsheets.</h1>
+      <p class="lede">Every number below comes from messy <span class="mono">.xls</span> files in <span class="mono">./data</span>, queried in place with ShaleQL. The engine learns each layout once, checks the values, and answers in milliseconds. Drop your own files into <span class="mono">data/inbox</span> and open the <b>Your files</b> tab.</p>
+    </section>
+
+    <nav class="tabs" role="tablist" aria-label="Datasets">
+      <button role="tab" data-tab="revenue" aria-selected="true">Revenue</button>
+      <button role="tab" data-tab="disbursements" aria-selected="false">Cash disbursements</button>
+      <button role="tab" data-tab="training" aria-selected="false">Training program</button>
+      <button role="tab" data-tab="quality" aria-selected="false">Data quality</button>
+      <button role="tab" data-tab="files" aria-selected="false">Your files</button>
+    </nav>
+
+    <!-- REVENUE -->
+    <section id="tab-revenue" class="panel" role="tabpanel">
+      <div class="panel-head">
+        <div><h2>Agency revenue, 2000–2002</h2><p class="dim">Two rankings from different years, different column names and different firm spellings, joined with <span class="mono">FUZZY_MATCH</span>.</p></div>
+        <button class="btn ghost rerun" data-tab="revenue">Re-run</button>
+      </div>
+      <div class="kpis" id="revenue-kpis"></div>
+      <div class="grid2">
+        <div class="card"><h3>Insights</h3><ul class="insights" id="revenue-insights"></ul></div>
+        <div class="card"><h3>Total revenue by year</h3><canvas id="revenue-years" height="220"></canvas></div>
+        <div class="card"><h3>How firms grew, 2001 → 2002</h3><canvas id="revenue-hist" height="220"></canvas></div>
+        <div class="card"><h3>Size vs. growth</h3><canvas id="revenue-scatter" height="220"></canvas></div>
+      </div>
+      <div class="grid2">
+        <div class="card"><h3>Biggest gains <span class="dim small">(firms over $250k)</span></h3><table class="t" id="revenue-up"></table></div>
+        <div class="card"><h3>Biggest drops</h3><table class="t" id="revenue-down"></table></div>
+      </div>
+      <details class="card query" id="revenue-query"></details>
+    </section>
+
+    <!-- DISBURSEMENTS -->
+    <section id="tab-disbursements" class="panel" role="tabpanel" hidden>
+      <div class="panel-head">
+        <div><h2>Check register audit</h2><p class="dim">Four tabs of one workbook with drifting columns. Statistical checks auditors actually run.</p></div>
+        <button class="btn ghost rerun" data-tab="disbursements">Re-run</button>
+      </div>
+      <div class="kpis" id="disb-kpis"></div>
+      <div class="grid2">
+        <div class="card"><h3>Insights</h3><ul class="insights" id="disb-insights"></ul></div>
+        <div class="card"><h3>Spending by month</h3><canvas id="disb-monthly" height="220"></canvas></div>
+        <div class="card"><h3>Benford's law: first digits</h3><canvas id="disb-benford" height="220"></canvas></div>
+        <div class="card"><h3>Dollars by weekday</h3><canvas id="disb-weekday" height="220"></canvas></div>
+      </div>
+      <div class="card"><h3>Outliers <span class="dim small">(above Q3 + 3×IQR)</span></h3><table class="t" id="disb-outliers"></table></div>
+      <details class="card query" id="disbursements-query"></details>
+    </section>
+
+    <!-- TRAINING -->
+    <section id="tab-training" class="panel" role="tabpanel" hidden>
+      <div class="panel-head">
+        <div><h2>Workforce training savings, 2002</h2><p class="dim">A state program report: what each employer would have paid at public prices vs. what it paid.</p></div>
+        <button class="btn ghost rerun" data-tab="training">Re-run</button>
+      </div>
+      <div class="kpis" id="train-kpis"></div>
+      <div class="grid2">
+        <div class="card"><h3>Insights</h3><ul class="insights" id="train-insights"></ul></div>
+        <div class="card"><h3>Savings rate distribution</h3><canvas id="train-hist" height="220"></canvas></div>
+        <div class="card"><h3>Volume vs. savings rate</h3><canvas id="train-scatter" height="220"></canvas></div>
+        <div class="card"><h3>Top savers</h3><table class="t" id="train-top"></table></div>
+      </div>
+      <details class="card query" id="training-query"></details>
+    </section>
+
+    <!-- QUALITY -->
+    <section id="tab-quality" class="panel" role="tabpanel" hidden>
+      <div class="panel-head">
+        <div><h2>Bad cells get caught, not guessed</h2><p class="dim">The 2001 revenue file read in <span class="mono">QUARANTINE</span> mode, where every cell must match its declared type.</p></div>
+        <button class="btn ghost rerun" data-tab="quality">Re-run</button>
+      </div>
+      <div class="card" id="quality-body"></div>
+      <details class="card query" id="quality-query" open></details>
+    </section>
+
+    <!-- FILES -->
+    <section id="tab-files" class="panel" role="tabpanel" hidden>
+      <div class="panel-head">
+        <div><h2>Your files</h2><p class="dim">Everything in <span class="mono">./data</span>. Add files to <span class="mono">data/inbox</span> and refresh: they're queryable immediately.</p></div>
+        <button class="btn ghost" id="files-refresh">Refresh</button>
+      </div>
+      <div class="files-layout">
+        <div class="card files-list"><ul id="file-list"></ul></div>
+        <div class="files-main">
+          <div class="card" id="file-preview"><p class="dim">Pick a file to see the layouts Shale found and the first 100 rows.</p></div>
+          <div class="card">
+            <h3>ShaleQL playground</h3>
+            <textarea id="pg-query" class="mono" rows="7" spellcheck="false">FROM source("./data/training/02rise.xls")
+MODE SEMANTIC
+EXTRACT { company_name: STRING, class_participants: INT?, total_rise_savings: CURRENCY? }
+AGGREGATE SUM(total_rise_savings) AS saved, COUNT(*) AS employers</textarea>
+            <div class="row"><button class="btn" id="pg-run">Run <span class="mono small">⌘↵</span></button><span id="pg-meta" class="dim small mono"></span></div>
+            <div id="pg-out"></div>
+          </div>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap foot dim small">
+    Built on <a href="https://shaledb.com">ShaleDB</a> · Sample files are public spreadsheets from the EUSES spreadsheet corpus · See <span class="mono">demo/README.md</span>
+  </footer>
+</body>
+</html>

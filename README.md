@@ -37,6 +37,10 @@
 
 ---
 
+## Try the demo app
+
+[`demo/`](demo) is a small finance dashboard whose only database is a folder of messy spreadsheets: FastAPI on top of `shale serve`, every endpoint backed by a `.shql` file. Clone, `cd demo && ./run.sh`, drop your own files in `demo/data/inbox`.
+
 ## Architecture
 
 ShaleDB separates **one-time structure planning** from **deterministic verification and vectorized execution** — compiling raw files into verified Apache Arrow/Parquet projections on demand:

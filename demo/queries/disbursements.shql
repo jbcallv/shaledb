@@ -1,0 +1,12 @@
+-- Every check written, across four tabs of one workbook whose columns drift
+-- ("Check No" vs "Check#", extra category columns, a memo column on one tab).
+FROM source("./data/disbursements/NEW.xls")
+MODE SEMANTIC
+EXTRACT {
+  check_no:    INT? FROM "Check No",
+  date:        DATE?,
+  amount:      CURRENCY?,
+  recipient:   STRING?,
+  explanation: STRING?
+}
+WITH PROVENANCE

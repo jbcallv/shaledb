@@ -22,7 +22,10 @@ classifiers = [
 [project.urls]
 Homepage = "https://shaledb.com"
 Documentation = "https://docs.shaledb.com"
+Dashboard = "https://dashboard.shaledb.com"
 Repository = "https://github.com/jbcallv/shaledb"
+Releases = "https://github.com/jbcallv/shaledb/releases"
+Issues = "https://github.com/jbcallv/shaledb/issues"
 
 [project.scripts]
 shale = "shaledb.cli:main"

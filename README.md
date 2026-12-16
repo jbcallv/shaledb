@@ -2,6 +2,8 @@
 
 **Zero-ETL, verifiable query engine in Rust for messy files and live databases.**
 
+[Website](https://shaledb.com) · [Docs](https://docs.shaledb.com) · [Book a call](https://eximotech.zohobookings.com/4939300000000042045)
+
 Query unnormalized spreadsheets, multi-page PDFs, Word documents, PowerPoint decks, CSV/JSON exports, scanned images, and PostgreSQL tables directly at rest using **ShaleQL** — or project and stream verified outputs straight into PostgreSQL, Parquet, and CSV without building brittle ingestion scripts.
 
 * **Zero LLM API cost:** Deterministic structural synthesis, orthogonal concept-vector header matching, algebraic `TotalCheck` proofs, and perceptual image hashing run locally in Rust.
@@ -206,7 +208,7 @@ shaledb/
 │   ├── shale-engine       rayon cold ingest, DataFusion runtime, schema clustering, quarantine, sinks
 │   └── shale-cli          CLI, HTTP server, and stdio MCP server
 ├── studio/                SvelteKit Financial Dashboard + SQL Query Studio
-├── docs-site/             SvelteKit static documentation site (configured via netlify.toml)
+├── docs-site/             SvelteKit docs site for docs.shaledb.com, rendered from docs-site/src/content/*.md
 ├── landing-page/          SvelteKit marketing site for shaledb.com (Netlify base dir: landing-page)
 └── docs/                  Markdown human reference (docs/GUIDE.md) & agent spec (AGENTS.md)
 ```

@@ -6,8 +6,8 @@
   const BOOK = 'https://eximotech.zohobookings.com/4939300000000042045';
   let menuOpen = $state(false);
   const GITHUB = 'https://github.com/jbcallv/shaledb';
-  // Swap to the hosted docs site URL once it's deployed.
-  const DOCS = 'https://github.com/jbcallv/shaledb/blob/main/docs/GUIDE.md';
+  const DOCS = 'https://docs.shaledb.com';
+  const START = 'https://docs.shaledb.com/docs/installation';
 
   type Mode = 'strict' | 'explore' | 'quarantine';
   let mode = $state<Mode>('strict');
@@ -61,7 +61,7 @@
         <a href={GITHUB}>GitHub</a>
       </div>
       <div class="nav-r">
-        <a href={DOCS} class="btn btn-sm">Get started</a>
+        <a href={START} class="btn btn-sm">Get started</a>
         <button type="button" class="burger" aria-label="Menu" aria-expanded={menuOpen} aria-controls="mnav" onclick={() => (menuOpen = !menuOpen)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">{#if menuOpen}<path d="M6 6l12 12M18 6L6 18" />{:else}<path d="M4 7h16M4 12h16M4 17h16" />{/if}</svg>
         </button>
@@ -87,7 +87,7 @@
         <h1>Query the mess.<br /><span class="acc">Prove the numbers.</span></h1>
         <p class="lede">ShaleDB turns the spreadsheets, PDFs, invoices and scanned receipts your business runs on into answers you can trust. No data team, no fragile glue scripts, and $0 in LLM tokens. Every total is checked before it reaches you.</p>
         <div class="ctas">
-          <a href={DOCS} class="btn">Get started free <span aria-hidden="true">→</span></a>
+          <a href={START} class="btn">Get started free <span aria-hidden="true">→</span></a>
           <a href={BOOK} target="_blank" rel="noopener noreferrer" class="btn btn-ghost">Book a 15-min data audit</a>
         </div>
       </div>
@@ -248,7 +248,7 @@
             <li>Command line, HTTP API and MCP server</li>
             <li>Community support on GitHub</li>
           </ul>
-          <a href={DOCS} class="btn btn-ghost">Get started</a>
+          <a href={START} class="btn btn-ghost">Get started</a>
         </article>
         <article class="plan hot">
           <p class="badge">Early access</p>
@@ -286,7 +286,7 @@
         <h2>Your files are already a database.</h2>
         <p class="sub">Stop building pipelines for data that’s sitting right there. Ask it, check it, ship it.</p>
         <div class="ctas">
-          <a href={DOCS} class="btn">Get started free</a>
+          <a href={START} class="btn">Get started free</a>
           <a href={SALES} class="btn btn-ghost">sales@eximotech.com</a>
         </div>
       </div>

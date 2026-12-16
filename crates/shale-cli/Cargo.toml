@@ -8,6 +8,7 @@ name = "shale"
 path = "src/main.rs"
 
 [dependencies]
+blake3.workspace = true
 clap.workspace = true
 datafusion.workspace = true
 serde.workspace = true

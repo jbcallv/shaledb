@@ -61,7 +61,7 @@ pub fn run_verify(pattern: &str, schema_str: &str) -> Result<()> {
     Ok(())
 }
 
-fn parse_cli_schema(raw: &str) -> Result<Schema> {
+pub fn parse_cli_schema(raw: &str) -> Result<Schema> {
     let mut cols = Vec::new();
     for part in raw.split(',').map(str::trim).filter(|s| !s.is_empty()) {
         let (name, ty) = part

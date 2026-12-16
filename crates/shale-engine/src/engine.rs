@@ -6,8 +6,8 @@ use datafusion::prelude::{ParquetReadOptions, SessionConfig, SessionContext};
 use rayon::prelude::*;
 use shale_cache::{to_record_batch, CachedFileMeta, ShaleCache};
 use shale_connectors::{
-    discover_entries, hash_file, read_sheets, template_signature, FileEntry, RawCell, RawSheet, SourceFile,
-    SourceFormat,
+    discover_entries, hash_file, is_remote_uri, read_sheets, resolve_remote_entries, template_signature,
+    CloudAuth, FileEntry, RawCell, RawSheet, SourceFile, SourceFormat,
 };
 use shale_lang::{parse_query, plan_query, QueryPlan, SourceTarget};
 use shale_synthesizer::{ExtractionPlan, StructuralSynthesizer, Synthesizer};
@@ -55,7 +55,15 @@ impl ShaleEngine {
         self
     }
 
+    pub fn cache_root(&self) -> &Path {
+        self.cache.root()
+    }
+
     pub async fn execute(&self, query: &str) -> Result<QueryResult> {
+        self.execute_with_auth(query, &CloudAuth::from_env()).await
+    }
+
+    pub async fn execute_with_auth(&self, query: &str, auth: &CloudAuth) -> Result<QueryResult> {
         let start = Instant::now();
         let ast = parse_query(query)?;
         let plan = plan_query(&ast);
@@ -68,12 +76,12 @@ impl ShaleEngine {
         register_udfs(&ctx);
 
         for (cte_name, cte_plan) in &plan.ctes {
-            let df = self.execute_plan_df(&ctx, cte_plan, &mut stats, &mut verifications).await?;
+            let df = self.execute_plan_df(&ctx, cte_plan, auth, &mut stats, &mut verifications).await?;
             ctx.register_table(cte_name, df.into_view())
                 .map_err(|e| ShaleError::Engine(e.to_string()))?;
         }
 
-        let df = self.execute_plan_df(&ctx, &plan, &mut stats, &mut verifications).await?;
+        let df = self.execute_plan_df(&ctx, &plan, auth, &mut stats, &mut verifications).await?;
         let batches = df.collect().await.map_err(|e| ShaleError::Engine(e.to_string()))?;
         stats.elapsed_ms = start.elapsed().as_millis();
 
@@ -84,12 +92,13 @@ impl ShaleEngine {
         &self,
         ctx: &SessionContext,
         plan: &QueryPlan,
+        auth: &CloudAuth,
         stats: &mut ExecutionStats,
         verifications: &mut Vec<VerificationReport>,
     ) -> Result<datafusion::prelude::DataFrame> {
         match &plan.primary_target {
             SourceTarget::Uri(uri) => {
-                let pq = self.materialize_source(uri, &plan.extract, plan.mode, stats, verifications)?;
+                let pq = self.materialize_source(uri, &plan.extract, plan.mode, auth, stats, verifications)?;
                 self.register_alias(ctx, &plan.primary_alias, &[pq], &plan.semantic_predicates)
                     .await?;
             }
@@ -105,8 +114,8 @@ impl ShaleEngine {
         for (target, alias, _) in &plan.joins {
             match target {
                 SourceTarget::Uri(uri) => {
-                    let join_schema = self.infer_source_schema(uri)?;
-                    let pq = self.materialize_source(uri, &join_schema, plan.mode, stats, verifications)?;
+                    let join_schema = self.infer_source_schema(uri, auth)?;
+                    let pq = self.materialize_source(uri, &join_schema, plan.mode, auth, stats, verifications)?;
                     self.register_alias(ctx, alias, &[pq], &[]).await?;
                 }
                 SourceTarget::Cte(cte_name) => {
@@ -124,15 +133,24 @@ impl ShaleEngine {
             .map_err(|e| ShaleError::Engine(e.to_string()))
     }
 
+    fn discover_uri(&self, uri: &str, auth: &CloudAuth) -> Result<Vec<FileEntry>> {
+        if is_remote_uri(uri) {
+            resolve_remote_entries(uri, self.cache.root(), auth)
+        } else {
+            discover_entries(uri)
+        }
+    }
+
     fn materialize_source(
         &self,
         uri: &str,
         schema: &Schema,
         mode: ExecutionMode,
+        auth: &CloudAuth,
         stats: &mut ExecutionStats,
         verifications: &mut Vec<VerificationReport>,
     ) -> Result<PathBuf> {
-        let entries = discover_entries(uri)?;
+        let entries = self.discover_uri(uri, auth)?;
         let sources = self.resolve_hashes(&entries)?;
         stats.files_scanned += sources.len();
 
@@ -326,8 +344,8 @@ impl ShaleEngine {
         Ok(())
     }
 
-    fn infer_source_schema(&self, uri: &str) -> Result<Schema> {
-        let entries = discover_entries(uri)?;
+    fn infer_source_schema(&self, uri: &str, auth: &CloudAuth) -> Result<Schema> {
+        let entries = self.discover_uri(uri, auth)?;
         let sources = self.resolve_hashes(&entries[..1])?;
         let sheets = read_sheets(&sources[0])?;
         let sheet = sheets

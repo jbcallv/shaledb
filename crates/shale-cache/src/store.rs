@@ -25,6 +25,10 @@ pub struct ShaleCache {
 }
 
 impl ShaleCache {
+    pub fn root(&self) -> &Path {
+        &self.root
+    }
+
     pub fn new(root: impl AsRef<Path>) -> Result<Self> {
         let root = root.as_ref().to_path_buf();
         fs::create_dir_all(root.join("parquet"))?;

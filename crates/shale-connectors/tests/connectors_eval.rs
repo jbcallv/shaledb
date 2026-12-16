@@ -1,6 +1,9 @@
 use image::{ImageBuffer, Rgb};
 use rust_xlsxwriter::Workbook;
-use shale_connectors::{discover_sources, parse_pg_uri, read_sheets, template_signature, SourceFormat};
+use shale_connectors::{
+    discover_sources, is_remote_uri, parse_pg_uri, read_sheets, resolve_remote_entries, template_signature,
+    CloudAuth, SourceFormat,
+};
 use std::fs::{self, File};
 use std::io::Write;
 use std::path::Path;
@@ -161,4 +164,13 @@ fn reads_pptx_image_dhash_spatial_pdf_and_postgres_uri() {
     // 3. Postgres URI parser
     let pg = parse_pg_uri("postgres://user:pass@localhost:5432/prod?table=orders").unwrap();
     assert_eq!(pg.sql, "SELECT * FROM orders");
+
+    // 4. Remote URI detection & clean token guards
+    assert!(is_remote_uri("gdrive://folder123"));
+    assert!(is_remote_uri("dropbox:///finance"));
+    assert!(is_remote_uri("https://example.com/inv.xlsx"));
+    let g_err = resolve_remote_entries("gdrive://folder123", dir.path(), &CloudAuth::default()).unwrap_err();
+    assert!(g_err.to_string().contains("SHALE_GDRIVE_TOKEN"));
+    let d_err = resolve_remote_entries("dropbox:///finance", dir.path(), &CloudAuth::default()).unwrap_err();
+    assert!(d_err.to_string().contains("SHALE_DROPBOX_TOKEN"));
 }

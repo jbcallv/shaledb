@@ -8,9 +8,21 @@ use shale_types::{ColumnSpec, DataType, ExecutionMode, Result, Schema, ShaleErro
 use shale_verifier::verify_and_extract;
 use std::path::Path;
 
+pub async fn run_shql_file(cache_dir: &Path, file: &Path, format: OutputFormat) -> Result<()> {
+    let query = std::fs::read_to_string(file)?;
+    run_query(cache_dir, &query, format).await
+}
+
 pub async fn run_query(cache_dir: &Path, query: &str, format: OutputFormat) -> Result<()> {
+    let trimmed = query.trim();
+    let owned_query = if !trimmed.contains('\n') && trimmed.ends_with(".shql") && Path::new(trimmed).is_file() {
+        Some(std::fs::read_to_string(trimmed)?)
+    } else {
+        None
+    };
+    let sql = owned_query.as_deref().unwrap_or(query);
     let engine = ShaleEngine::new(cache_dir)?;
-    let result = engine.execute(query).await?;
+    let result = engine.execute(sql).await?;
     println!("{}", render_batches(&result.batches, format)?);
     eprintln!(
         "[shale] files={} hits={} synthesized={} written={} skipped={} quarantined={} elapsed={}ms",

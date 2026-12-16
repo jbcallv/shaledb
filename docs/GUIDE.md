@@ -80,8 +80,9 @@ cargo build --release --bin shale
 # Verify schema extraction + conservation proofs without running a full query
 ./target/release/shale verify "./data/*.xlsx" --schema "vendor:STRING,amount:CURRENCY"
 
-# Run a query (table | json | csv)
+# Run a query (inline or .shql file; format: table | json | csv)
 ./target/release/shale query 'FROM source("./data/*.xlsx") EXTRACT { vendor: STRING, amount: CURRENCY }' --format json
+./target/release/shale run examples/reconcile_invoices.shql --format table
 
 # Start persistent HTTP JSON server (GET /health, /connectors, POST /schemas, /inspect, /verify, /query)
 ./target/release/shale serve --addr 127.0.0.1:8080

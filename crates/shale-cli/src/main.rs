@@ -31,6 +31,11 @@ enum Command {
         #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
         format: OutputFormat,
     },
+    Run {
+        file: PathBuf,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
+        format: OutputFormat,
+    },
     Inspect {
         pattern: String,
     },
@@ -56,6 +61,7 @@ async fn main() -> ExitCode {
     let cli = Cli::parse();
     let res = match cli.cmd {
         Command::Query { query, format } => commands::run_query(&cli.cache_dir, &query, format).await,
+        Command::Run { file, format } => commands::run_shql_file(&cli.cache_dir, &file, format).await,
         Command::Inspect { pattern } => commands::run_inspect(&pattern),
         Command::Schemas { pattern, format } => commands::run_schemas(&cli.cache_dir, &pattern, format),
         Command::Verify { pattern, schema } => commands::run_verify(&pattern, &schema),

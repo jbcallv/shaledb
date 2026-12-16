@@ -1,0 +1,7 @@
+-- Auto-discover schemas across unfamiliar files with EXTRACT *
+
+FROM source("./archive")
+MODE SEMANTIC
+WHERE SEMANTIC("quarterly budget")
+EXTRACT *
+LIMIT 50;

@@ -1,0 +1,18 @@
+-- Verify vendor invoices strictly, quarantine malformed files,
+-- and sync only verified columns straight into PostgreSQL.
+
+FROM source("./invoices") AS inv
+MODE QUARANTINE
+WHERE inv.notes IS NOT NULL AND inv.amount > 0
+EXTRACT {
+  bill_to: STRING,
+  start_date: DATE,
+  end_date: DATE,
+  notes: STRING?,
+  amount: CURRENCY
+}
+WITH PROVENANCE
+INTO postgres("postgres://user:pass@localhost:5432/analytics",
+              table = "clean_invoices",
+              mode = "sync")
+VALUES (bill_to, start_date, end_date, amount, _provenance);

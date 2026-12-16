@@ -24,6 +24,16 @@
 * **Direct Postgres & file sinks** (`INTO postgres | parquet | csv` with `VALUES (...)` projection and `sync` hashing). [Docs](https://docs.shaledb.com/docs/connectors)
 * **Local-first HTTP API & MCP server** (`shale serve`, `shale mcp`, plus local Web Studio & Docs). [Docs](https://docs.shaledb.com/docs/api)
 
+<p align="center">
+  <a href="media/demos/clip2_quarantine_postgres_sync.mp4">
+    <img src="docs/assets/demo.gif" alt="ShaleDB live demo — strict verification, quarantine isolation, and 2ms incremental sync" width="100%" />
+  </a>
+</p>
+
+<p align="center">
+  <sub>Full 1080p MP4s: <a href="media/demos/clip1_euses_809_files.mp4">809 Real Corporate Spreadsheets (14ms warm)</a> · <a href="media/demos/clip2_quarantine_postgres_sync.mp4">Quarantine + Incremental Sync (2ms)</a></sub>
+</p>
+
 ---
 
 ## Architecture
@@ -174,8 +184,12 @@ Benchmarked on Apple Silicon (`release` profile):
 ## CLI, HTTP Server & Tests
 
 ```zsh
-./target/release/shale serve --addr 127.0.0.1:8080   # HTTP JSON API (/health, /schemas, /inspect, /verify, /query)
-./target/release/shale mcp                           # Stdio MCP server for AI agents
+./target/release/shale run examples/reconcile_invoices.shql --format table   # Run any .shql file
+./target/release/shale serve --addr 127.0.0.1:8080                          # HTTP JSON API (/health, /schemas, /inspect, /verify, /query)
+./target/release/shale mcp                                                  # Stdio MCP server for AI agents
+
+# VS Code / Cursor .shql syntax highlighting extension:
+ln -s "$PWD/editors/vscode-shaleql" ~/.vscode/extensions/shaleql
 
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace

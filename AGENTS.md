@@ -7,7 +7,7 @@ ShaleDB is a Rust workspace (edition 2024) implementing a zero-ETL, late-binding
 
 ## 2. Crate Dependency Graph & Responsibilities
 ```text
-shale-cli (bin: `shale`: query | inspect | schemas | verify | serve | mcp)
+shale-cli (bin: `shale`: query | run | inspect | schemas | verify | serve | mcp)
  └── shale-engine (ShaleEngine, rayon cold ingest, DataFusion + UDFs, semantic scorer)
       ├── shale-lang (ShaleQL lexer, parser, AST, CTE planner)
       ├── shale-cache (redb stat-index catalog.redb + template plans + compacted Parquet)

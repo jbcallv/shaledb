@@ -68,4 +68,20 @@ fn cli_verify_inspect_and_query_json() {
     let schemas_json = String::from_utf8_lossy(&schemas_out.stdout);
     assert!(schemas_json.contains("clusters"));
     assert!(schemas_json.contains("vendor"));
+
+    let shql_path = dir.path().join("export.shql");
+    std::fs::write(
+        &shql_path,
+        format!(
+            "-- Export invoices\nFROM source(\"{}\")\nMODE STRICT\nEXTRACT {{ vendor: STRING, amount: CURRENCY }}\n",
+            xlsx.display()
+        ),
+    )
+    .unwrap();
+    let run_out = Command::new(bin)
+        .args(["--cache-dir", cache.to_str().unwrap(), "run", shql_path.to_str().unwrap(), "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(run_out.status.success(), "{}", String::from_utf8_lossy(&run_out.stderr));
+    assert!(String::from_utf8_lossy(&run_out.stdout).contains("Acme"));
 }

@@ -1,0 +1,89 @@
+{
+  "$schema": "https://raw.githubusercontent.com/martinring/tmlanguage/master/tmlanguage.json",
+  "name": "ShaleQL",
+  "scopeName": "source.shaleql",
+  "patterns": [
+    { "include": "#comments" },
+    { "include": "#strings" },
+    { "include": "#keywords" },
+    { "include": "#modes" },
+    { "include": "#types" },
+    { "include": "#functions" },
+    { "include": "#numbers" },
+    { "include": "#variables" }
+  ],
+  "repository": {
+    "comments": {
+      "patterns": [
+        {
+          "name": "comment.line.double-dash.shaleql",
+          "match": "--.*$"
+        }
+      ]
+    },
+    "strings": {
+      "patterns": [
+        {
+          "name": "string.quoted.double.shaleql",
+          "begin": "\"",
+          "end": "\"",
+          "patterns": [{ "name": "constant.character.escape.shaleql", "match": "\\\\." }]
+        },
+        {
+          "name": "string.quoted.single.shaleql",
+          "begin": "'",
+          "end": "'",
+          "patterns": [{ "name": "constant.character.escape.shaleql", "match": "\\\\." }]
+        }
+      ]
+    },
+    "keywords": {
+      "patterns": [
+        {
+          "name": "keyword.control.shaleql",
+          "match": "(?i)\\b(WITH|FROM|JOIN|ON|AS|MODE|WHERE|EXTRACT|AGGREGATE|BY|HAVING|ORDER|ASC|DESC|LIMIT|PROVENANCE|INTO|VALUES|AND|OR|NOT|IS|NULL|LIKE)\\b"
+        }
+      ]
+    },
+    "modes": {
+      "patterns": [
+        {
+          "name": "constant.language.mode.shaleql",
+          "match": "(?i)\\b(STRICT|SEMANTIC|QUARANTINE)\\b"
+        }
+      ]
+    },
+    "types": {
+      "patterns": [
+        {
+          "name": "storage.type.shaleql",
+          "match": "(?i)\\b(STRING|TEXT|INT|INTEGER|FLOAT|NUMBER|CURRENCY|MONEY|DATE|BOOL|BOOLEAN)\\b"
+        }
+      ]
+    },
+    "functions": {
+      "patterns": [
+        {
+          "name": "support.function.shaleql",
+          "match": "(?i)\\b(source|postgres|parquet|csv|SEMANTIC|FUZZY_MATCH|SIMILARITY|HAMMING_DIST|SUM|COUNT|AVG|MIN|MAX|CONTAINS|LOWER|UPPER|TRIM|STRPOS)\\b"
+        }
+      ]
+    },
+    "numbers": {
+      "patterns": [
+        {
+          "name": "constant.numeric.shaleql",
+          "match": "\\b[0-9]+(\\.[0-9]+)?\\b"
+        }
+      ]
+    },
+    "variables": {
+      "patterns": [
+        {
+          "name": "variable.language.shaleql",
+          "match": "\\b_provenance\\b"
+        }
+      ]
+    }
+  }
+}

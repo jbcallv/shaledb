@@ -36,13 +36,17 @@ cargo test --workspace
 ## 3. CLI Subcommands
 
 ```zsh
+# Cluster any directory or glob by template signature and inferred columns
+./target/release/shale schemas "./data" --format table
+
 # Inspect raw sheets, top rows, and layout template fingerprints
 ./target/release/shale inspect "./data/*.xlsx"
 
 # Verify schema mapping and TotalCheck conservation proofs
 ./target/release/shale verify "./data/*.xlsx" --schema "vendor:STRING,amount:CURRENCY"
 
-# Run a ShaleQL query (table | json | csv)
+# Run a ShaleQL query (table | json | csv) or schema-less EXTRACT *
+./target/release/shale query 'FROM source("./data") MODE SEMANTIC EXTRACT * LIMIT 20' --format table
 ./target/release/shale query 'FROM source("./data/*.xlsx") EXTRACT { vendor: STRING, amount: CURRENCY }' --format json
 
 # Start persistent HTTP JSON server (used by Studio, Dashboard, and backend APIs)

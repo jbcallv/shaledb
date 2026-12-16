@@ -15,13 +15,13 @@ Reconcile multi-banner vendor invoices (splitting `DATES: start - end`, extracti
 ```sql
 WITH
   inv AS (
-    FROM source("./test_data/invoice*.xlsx")
+    FROM source("./invoices/invoice*.xlsx")
     MODE STRICT
     WHERE details IS NOT NULL AND amount > 0
     EXTRACT { bill_to: STRING, start_date: DATE, end_date: DATE, details: STRING?, amount: CURRENCY }
   ),
   ts AS (
-    FROM source("./test_data/timesheet_*.xlsx")
+    FROM source("./timesheets/timesheet_*.xlsx")
     MODE STRICT
     WHERE mon IS NOT NULL
     EXTRACT { consultant_name: STRING, week_ending: DATE, mon: FLOAT?, weekly_total: FLOAT }

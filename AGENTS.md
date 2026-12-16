@@ -7,7 +7,7 @@ ShaleDB is a Rust workspace (edition 2024) implementing a zero-ETL, late-binding
 
 ## 2. Crate Dependency Graph & Responsibilities
 ```text
-shale-cli (bin: `shale`: query | inspect | verify | serve | mcp)
+shale-cli (bin: `shale`: query | inspect | schemas | verify | serve | mcp)
  └── shale-engine (ShaleEngine, rayon cold ingest, DataFusion + UDFs, semantic scorer)
       ├── shale-lang (ShaleQL lexer, parser, AST, CTE planner)
       ├── shale-cache (redb stat-index catalog.redb + template plans + compacted Parquet)
@@ -20,7 +20,7 @@ shale-cli (bin: `shale`: query | inspect | verify | serve | mcp)
 ### Key Symbols & Files
 - `crates/shale-types/src/value.rs`: `DataType::{String, Int, Float, Currency, Date, Bool}`, `parse_value`, `parse_currency` (handles `$`, `€`, `£`, `¥`, `($1,234.50)` negatives, `%` -> decimal, multiple date formats -> `YYYY-MM-DD`).
 - `crates/shale-lang/src/parser.rs` & `planner.rs`: `parse_query`, `plan_query`, `QueryAst`, `QueryPlan`, `SourceTarget::{Uri, Cte}`.
-- `crates/shale-connectors/src/discover.rs`: `discover_entries` (stat metadata without reading file bytes), `discover_sources`, `SourceFormat::{Xlsx, Csv, Json, Pdf, Docx, Pptx, Text, Image, Postgres}`.
+- `crates/shale-connectors/src/discover.rs`: `discover_entries` (stat metadata without reading bytes; recursively walks bare directory paths skipping `.git`/`.shale_cache`, or evaluates globs), `discover_sources`, `SourceFormat::{Xlsx, Csv, Json, Pdf, Docx, Pptx, Text, Image, Postgres}`.
 - `crates/shale-connectors/src/pdf_spatial.rs`: `extract_spatial_tables` clusters `lopdf` `Tm`/`Td`/`Tj`/`TJ` spans by `(x, y)` into 2D `RawSheet` tables (`pdf_table_p{n}`).
 - `crates/shale-connectors/src/document.rs`: `read_pdf`, `read_docx` (paragraphs + `<w:tbl>`), `read_pptx` (slides), `read_text`, `read_image` (64-bit `compute_dhash` + `SHALE_OCR` dispatch).
 - `crates/shale-connectors/src/postgres.rs`: `parse_pg_uri`, `read_postgres_async` (`postgres://...?table=...` or `?query=...`), `write_postgres_csv` (`CREATE TABLE IF NOT EXISTS` + streaming `COPY ... FROM STDIN (FORMAT csv)`).
@@ -31,7 +31,7 @@ shale-cli (bin: `shale`: query | inspect | verify | serve | mcp)
 - `crates/shale-engine/src/engine.rs`: `ShaleEngine::new(cache_dir)` & `execute(query).await`. Uses `rayon` parallel cold ingest + `Mutex` double-checked synthesis locking.
 - `crates/shale-engine/src/udf.rs`: Registers `similarity(str, str) -> f64`, `fuzzy_match(str, str, f64) -> bool`, `hamming_dist(hex, hex) -> i64`.
 - `crates/shale-engine/src/semantic.rs`: `filter_batches_semantically` using token + char-trigram similarity (`>= 0.16`).
-- `crates/shale-cli/src/server.rs` & `mcp.rs`: HTTP server (`GET /health`, `POST /query`) and stdio MCP server (`shale_query` tool).
+- `crates/shale-cli/src/server.rs` & `mcp.rs`: HTTP server (`GET /health`, `GET /connectors`, `POST /schemas`, `POST /inspect`, `POST /verify`, `POST /query`) and stdio MCP server (`shale_query` tool).
 
 ## 3. Exact ShaleQL Grammar Rules (Important Constraints for Agents)
 1. **CTEs:** Optional `WITH name AS (<subquery>), ...` at the top. A subquery can use `FROM source("...")` and must end with `EXTRACT { ... }` (plus optional `AGGREGATE`, `ORDER BY`, `LIMIT`).

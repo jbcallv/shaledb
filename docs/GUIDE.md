@@ -83,7 +83,7 @@ cargo build --release --bin shale
 # Run a query (table | json | csv)
 ./target/release/shale query 'FROM source("./data/*.xlsx") EXTRACT { vendor: STRING, amount: CURRENCY }' --format json
 
-# Start persistent HTTP JSON server (GET /health, POST /query {"query": "..."})
+# Start persistent HTTP JSON server (GET /health, /connectors, POST /schemas, /inspect, /verify, /query)
 ./target/release/shale serve --addr 127.0.0.1:8080
 
 # Start stdio MCP server for AI agents (exposes `shale_query`)

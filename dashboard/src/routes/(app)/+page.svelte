@@ -3,22 +3,30 @@
   import PageHeader from '$lib/components/PageHeader.svelte';
   import ProviderIcon from '$lib/components/ProviderIcon.svelte';
   import ShaleEditor from '$lib/components/ShaleEditor.svelte';
-  import { api, type QueryResult, type SavedQuery, type Source, type Destination } from '$lib/api';
+  import SourceTools from '$lib/components/SourceTools.svelte';
+  import { api, type QueryResult, type SavedQuery, type Source, type Destination, type SchemaColumn } from '$lib/api';
 
   type Mode = 'STRICT' | 'SEMANTIC' | 'QUARANTINE';
+  type Tab = 'query' | 'schemas' | 'inspect' | 'verify';
   const modeLabels: [Mode, string][] = [['STRICT', 'Strict'], ['SEMANTIC', 'Explore'], ['QUARANTINE', 'Quarantine']];
+  const toolTabs: [Tab, string][] = [['query', 'Query'], ['schemas', 'Schema Maker'], ['inspect', 'Inspect'], ['verify', 'Verify']];
 
   let sources = $state<Source[]>([]);
   let saved = $state<SavedQuery[]>([]);
   let current = $state<SavedQuery | null>(null);
   let name = $state('untitled');
   let text = $state('');
+  let toolTab = $state<Tab>('query');
+  let toolUri = $state('');
+  let schemaFields = $state<SchemaColumn[]>([]);
   let result = $state<QueryResult | null>(null);
+  let showChecks = $state(false);
   let error = $state('');
   let running = $state(false);
   let saving = $state(false);
   let savedMsg = $state('');
   let editor: ShaleEditor | undefined = $state();
+  let shqlInput: HTMLInputElement | undefined = $state();
 
   // "Send to Postgres" dialog
   let dialog: HTMLDialogElement | undefined = $state();
@@ -29,29 +37,43 @@
   const mode = $derived<Mode>(
     (text.match(/^\s*MODE\s+(STRICT|SEMANTIC|QUARANTINE)/im)?.[1]?.toUpperCase() as Mode) ?? 'STRICT'
   );
+  const hasProvenance = $derived(/\bWITH\s+PROVENANCE\b/i.test(text));
 
   onMount(async () => {
     try {
       [sources, saved] = await Promise.all([api.sources(), api.savedQueries()]);
       if (saved[0]) load(saved[0]);
-      else text = sources[0] ? `FROM source("${sources[0].uri}")\nMODE STRICT\nEXTRACT *\nLIMIT 100` : '';
+      else if (sources[0]) {
+        text = `FROM source("${sources[0].uri}")\nMODE STRICT\nEXTRACT *\nLIMIT 100`;
+        toolUri = sources[0].uri;
+      }
     } catch (e) {
       error = (e as Error).message;
     }
   });
 
+  function extractFirstSource(q: string): string {
+    return q.match(/source\("([^"]+)"\)/i)?.[1] ?? sources[0]?.uri ?? '';
+  }
+
   function load(q: SavedQuery) {
     current = q;
     name = q.name;
     text = q.query;
+    toolUri = extractFirstSource(q.query);
     result = null;
+    showChecks = false;
     error = '';
   }
+
   function newQuery() {
     current = null;
     name = 'untitled';
-    text = sources[0] ? `FROM source("${sources[0].uri}")\nMODE STRICT\nEXTRACT *\nLIMIT 100` : 'FROM source("")\nEXTRACT *';
+    const u = sources[0]?.uri ?? '';
+    text = u ? `FROM source("${u}")\nMODE STRICT\nEXTRACT *\nLIMIT 100` : 'FROM source("")\nEXTRACT *';
+    toolUri = u;
     result = null;
+    showChecks = false;
   }
 
   function setMode(m: Mode) {
@@ -59,21 +81,53 @@
     else text = text.replace(/^(\s*FROM[^\n]*)/i, `$1\nMODE ${m}`);
   }
 
+  function toggleProvenance() {
+    if (hasProvenance) {
+      text = text.replace(/\n?\s*WITH\s+PROVENANCE\b/gi, '').trim();
+    } else if (/\bEXTRACT\b/i.test(text)) {
+      text = text.replace(/(\bEXTRACT\s*(?:\*|\{[\s\S]*?\}))/i, '$1\nWITH PROVENANCE');
+    } else {
+      text = `${text.trim()}\nWITH PROVENANCE`.trim();
+    }
+  }
+
   function isSourceActive(uri: string): boolean {
-    return text.includes(`"${uri}"`) || text.includes(`'${uri}'`);
+    return text.includes(`"${uri}"`) || text.includes(`'${uri}'`) || (toolTab !== 'query' && toolUri === uri);
   }
 
   function insertSource(s: Source) {
+    toolUri = s.uri;
     const snippet = `source("${s.uri}")`;
     if (/source\("[^"]*"\)/.test(text)) text = text.replace(/source\("[^"]*"\)/, snippet);
     else text = `FROM ${snippet}\nMODE STRICT\nEXTRACT *\nLIMIT 100`;
-    editor?.focus();
+    if (toolTab === 'query') editor?.focus();
+  }
+
+  function applyExtract(extractBlock: string, targetUri: string) {
+    const cleanUri = targetUri.trim();
+    if (cleanUri) {
+      toolUri = cleanUri;
+      if (/source\("[^"]*"\)/.test(text)) text = text.replace(/source\("[^"]*"\)/, `source("${cleanUri}")`);
+      else text = `FROM source("${cleanUri}")\nMODE STRICT\n${extractBlock}`;
+    }
+    if (/\bEXTRACT\s*(?:\*|\{[\s\S]*?\})/i.test(text)) {
+      text = text.replace(/\bEXTRACT\s*(?:\*|\{[\s\S]*?\})/i, extractBlock);
+    } else {
+      text = `${text.trim()}\n${extractBlock}`.trim();
+    }
+  }
+
+  async function runExtract(extractBlock: string, targetUri: string) {
+    applyExtract(extractBlock, targetUri);
+    toolTab = 'query';
+    await run();
   }
 
   async function run() {
     if (running) return;
     running = true;
     error = '';
+    showChecks = false;
     try {
       result = await api.query(text);
     } catch (e) {
@@ -101,6 +155,28 @@
     } finally {
       saving = false;
     }
+  }
+
+  function importShql(e: Event) {
+    const file = (e.currentTarget as HTMLInputElement).files?.[0];
+    if (!file) return;
+    file.text().then((content) => {
+      current = null;
+      name = file.name.replace(/\.shql$/i, '') || 'imported';
+      text = content;
+      toolUri = extractFirstSource(content);
+      toolTab = 'query';
+      error = '';
+    });
+    (e.currentTarget as HTMLInputElement).value = '';
+  }
+
+  function downloadShql() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob([text], { type: 'text/plain;charset=utf-8' }));
+    a.download = `${(name.trim() || 'query').replace(/\W+/g, '_')}.shql`;
+    a.click();
+    URL.revokeObjectURL(a.href);
   }
 
   const isNumber = (v: unknown) => typeof v === 'number';
@@ -150,8 +226,10 @@
   }
 </script>
 
-<PageHeader title="Query" sub="Ask your connected files anything. Results are checked before they show.">
+<PageHeader title="Query" sub="Ask your connected files anything. Discover schemas, inspect sheets, verify checks and write clean rows.">
   {#snippet actions()}
+    <input bind:this={shqlInput} type="file" accept=".shql,.sql,.txt" class="sr" onchange={importShql} />
+    <button class="btn btn-ghost" onclick={() => shqlInput?.click()}>Import .shql</button>
     <label class="sr" for="saved">Saved queries</label>
     <select id="saved" class="input select" onchange={(e) => { const q = saved.find((s) => s.id === e.currentTarget.value); if (q) load(q); }} value={current?.id ?? ''}>
       <option value="" disabled>Saved queries</option>
@@ -178,19 +256,43 @@
   <div class="work">
     <section class="card editor" aria-label="Editor">
       <div class="bar">
-        <input class="name mono" bind:value={name} aria-label="Query name" />
-        <div class="bar-r">
-          <div class="seg" role="tablist" aria-label="Mode">
-            {#each modeLabels as [m, label]}
-              <button role="tab" aria-selected={mode === m} class:on={mode === m} onclick={() => setMode(m)}>{label}</button>
+        <div class="bar-l">
+          <input class="name mono" bind:value={name} aria-label="Query name" />
+          <div class="seg" role="tablist" aria-label="Workbench view">
+            {#each toolTabs as [t, label]}
+              <button role="tab" aria-selected={toolTab === t} class:on={toolTab === t} onclick={() => { if (t !== 'query' && !toolUri) toolUri = extractFirstSource(text); toolTab = t; }}>{label}</button>
             {/each}
           </div>
-          <button class="btn btn-ghost btn-sm" onclick={save} disabled={saving}>{saving ? 'Saving…' : (savedMsg || 'Save')}</button>
-          <button class="btn" onclick={run} disabled={running}>{running ? 'Running…' : 'Run'} <span class="mono kbd">⌘↵</span></button>
         </div>
+        {#if toolTab === 'query'}
+          <div class="bar-r">
+            <div class="seg" role="tablist" aria-label="Mode">
+              {#each modeLabels as [m, label]}
+                <button role="tab" aria-selected={mode === m} class:on={mode === m} onclick={() => setMode(m)}>{label}</button>
+              {/each}
+            </div>
+            <button class="btn btn-ghost btn-sm" class:prov-on={hasProvenance} onclick={toggleProvenance} title="Include file/row _provenance column">Provenance</button>
+            <button class="btn btn-ghost btn-sm" onclick={downloadShql} title="Download .shql script">.shql</button>
+            <button class="btn btn-ghost btn-sm" onclick={save} disabled={saving}>{saving ? 'Saving…' : (savedMsg || 'Save')}</button>
+            <button class="btn" onclick={run} disabled={running}>{running ? 'Running…' : 'Run'} <span class="mono kbd">⌘↵</span></button>
+          </div>
+        {/if}
       </div>
-      <label class="sr" for="q">ShaleQL query</label>
-      <ShaleEditor id="q" bind:this={editor} bind:value={text} onrun={run} />
+
+      {#if toolTab === 'query'}
+        <label class="sr" for="q">ShaleQL query</label>
+        <ShaleEditor id="q" bind:this={editor} bind:value={text} onrun={run} />
+      {:else}
+        <SourceTools
+          tab={toolTab}
+          bind:sourceUri={toolUri}
+          bind:fields={schemaFields}
+          queryText={text}
+          onApplyExtract={applyExtract}
+          onRunExtract={runExtract}
+          onSelectTab={(t) => (toolTab = t)}
+        />
+      {/if}
     </section>
 
     {#if error}
@@ -204,7 +306,11 @@
             <span>{result.rows.length} rows</span>
             <span class="mono">{result.stats.elapsed_ms} ms</span>
             <span class="dim">{result.stats.files_scanned} files</span>
-            {#if checks > 0}<span class="ok">✓ {checks} checks passed</span>{/if}
+            {#if result.verifications.length > 0}
+              <button type="button" class="checks-btn" onclick={() => (showChecks = !showChecks)}>
+                ✓ {checks} check{checks === 1 ? '' : 's'} passed {showChecks ? '▴' : '▾'}
+              </button>
+            {/if}
             {#if result.quarantined.length}<a href="/syncs">{result.quarantined.length} file{result.quarantined.length > 1 ? 's' : ''} quarantined →</a>{/if}
           </div>
           <div class="bar-r">
@@ -217,6 +323,25 @@
             >Send to Postgres</button>
           </div>
         </div>
+        {#if showChecks && result.verifications.length > 0}
+          <div class="checks-panel table-wrap">
+            <table class="t">
+              <thead><tr><th>Source</th><th>Sheet</th><th class="r">Extracted</th><th class="r">Skipped</th><th class="r">Proofs</th><th>Warnings</th></tr></thead>
+              <tbody>
+                {#each result.verifications as v}
+                  <tr>
+                    <td class="mono xs">{v.source_uri}</td>
+                    <td class="mono dim xs">{v.sheet_name}</td>
+                    <td class="r mono xs">{v.rows_extracted}</td>
+                    <td class="r mono xs">{v.rows_skipped}</td>
+                    <td class="r mono xs ok">{v.checks_passed}</td>
+                    <td class="xs dim">{v.warnings.length ? v.warnings.join('; ') : 'none'}</td>
+                  </tr>
+                {/each}
+              </tbody>
+            </table>
+          </div>
+        {/if}
         <div class="table-wrap">
           <table class="t">
             <thead><tr>{#each result.columns as c}<th scope="col" class:r={result.rows.some((r) => isNumber(r[c.name]))}>{c.name === '_provenance' ? 'source' : c.name}</th>{/each}</tr></thead>
@@ -228,14 +353,14 @@
                   {/each}
                 </tr>
               {:else}
-                <tr><td colspan={result.columns.length} class="empty">No rows matched.</td></tr>
+                <tr><td colspan={Math.max(result.columns.length, 1)} class="empty">No rows matched.</td></tr>
               {/each}
             </tbody>
           </table>
         </div>
       </section>
     {:else if !error}
-      <div class="card hint"><p>Pick a source, then press <strong>Run</strong> or <span class="mono">⌘↵</span>.</p><a href="https://docs.shaledb.com/docs/shaleql" class="small">ShaleQL reference ↗</a></div>
+      <div class="card hint"><p>Pick a source, build a schema or run a query (<span class="mono">⌘↵</span>).</p><a href="https://docs.shaledb.com/docs/shaleql" class="small">ShaleQL reference ↗</a></div>
     {/if}
   </div>
 </div>
@@ -272,21 +397,26 @@
   .src-text { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
   .src-text .mono { font-size: 11px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .small { font-size: 13px; }
+  .xs { font-size: 12px; }
   .work { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
   .editor, .results { overflow: hidden; }
   .editor { transition: border-color 0.15s ease; }
   .editor:focus-within { border-color: rgba(240, 163, 94, 0.5); }
   .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
-  .bar-r { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .name { background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 5px 8px; margin-left: -8px; color: var(--text); font-size: 13px; outline: none; min-width: 0; width: 220px; transition: border-color 0.12s ease, background-color 0.12s ease; }
+  .bar-l, .bar-r { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .name { background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 5px 8px; margin-left: -4px; color: var(--text); font-size: 13px; outline: none; min-width: 0; width: 170px; transition: border-color 0.12s ease, background-color 0.12s ease; }
   .name:hover { background: var(--raised); }
   .name:focus { color: var(--text); border-color: rgba(240, 163, 94, 0.45); background: var(--bg); }
-  .seg { display: flex; gap: 4px; background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 3px; }
-  .seg button { border: 0; border-radius: 6px; padding: 0 12px; min-height: 30px; font: 500 13px var(--sans); background: transparent; color: var(--dim); cursor: pointer; }
+  .seg { display: flex; gap: 3px; background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 3px; }
+  .seg button { border: 0; border-radius: 6px; padding: 0 11px; min-height: 30px; font: 500 13px var(--sans); background: transparent; color: var(--dim); cursor: pointer; white-space: nowrap; }
   .seg button.on { background: var(--border); color: var(--text); }
+  .prov-on { border-color: rgba(240, 163, 94, 0.5); color: var(--accent); background: rgba(240, 163, 94, 0.08); }
   .kbd { font-size: 11px; opacity: 0.75; }
   .stats { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 13px; color: var(--muted); }
   .ok { color: var(--ok); }
+  .checks-btn { border: 0; background: transparent; padding: 2px 6px; border-radius: 6px; color: var(--ok); font: inherit; cursor: pointer; }
+  .checks-btn:hover { background: var(--ok-soft); }
+  .checks-panel { border-bottom: 1px solid var(--border); background: var(--bg); }
   .prov { color: var(--dim); font-size: 12px; }
   .hint { padding: 28px; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }
   .dlg { width: min(520px, calc(100vw - 32px)); padding: 0; color: var(--text); }

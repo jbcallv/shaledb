@@ -130,9 +130,13 @@ pub fn validate_query_sources(query: &str, sources: &[Source], local_mode: bool)
 
     let mut uris = Vec::new();
     collect_uris(&ast, &mut uris);
+    let providers = validate_uris_list(&uris, sources, local_mode)?;
+    Ok((providers, ast.into_sink.is_some()))
+}
 
+fn validate_uris_list(uris: &[String], sources: &[Source], local_mode: bool) -> Result<Vec<&'static str>> {
     let mut providers = BTreeSet::new();
-    for uri in &uris {
+    for uri in uris {
         if (!local_mode || is_remote_uri(uri)) && has_parent_traversal(uri) {
             return Err(ShaleError::Engine(format!(
                 "Source URI cannot contain '..' path segments: '{uri}'"
@@ -161,7 +165,7 @@ pub fn validate_query_sources(query: &str, sources: &[Source], local_mode: bool)
             )));
         }
     }
-    Ok((providers.into_iter().collect(), ast.into_sink.is_some()))
+    Ok(providers.into_iter().collect())
 }
 
 fn collect_uris(ast: &QueryAst, out: &mut Vec<String>) {
@@ -264,13 +268,48 @@ pub async fn execute_user_query(
     Ok(val)
 }
 
+pub async fn execute_workspace_tool(
+    cfg: &CloudConfig,
+    store: &CloudStore,
+    crypto: &Crypto,
+    me: &Me,
+    endpoint: &str,
+    uri: &str,
+    schema: Option<&str>,
+) -> Result<JsonVal> {
+    let sources = store.list_sources(&me.workspace.id).await?;
+    let uris = vec![uri.to_string()];
+    let providers = validate_uris_list(&uris, &sources, cfg.local_mode)?;
+    let auth = fresh_cloud_auth(
+        cfg,
+        store,
+        crypto,
+        &me.workspace.id,
+        &me.workspace.s3_external_id,
+        &providers,
+    )
+    .await?;
+
+    let mut payload = json!({
+        "pattern": uri,
+        "workspace": &me.workspace.id,
+        "gdrive_token": auth.gdrive_token,
+        "dropbox_token": auth.dropbox_token,
+        "gcs_token": auth.gcs_token,
+        "s3_auth": auth.s3_auth,
+    });
+    if let Some(s) = schema {
+        payload["schema"] = json!(s);
+    }
+    post_engine_json(cfg, endpoint, payload).await
+}
+
 async fn post_engine_query(
     cfg: &CloudConfig,
     ws_id: &str,
     query: &str,
     auth: &CloudAuth,
 ) -> Result<JsonVal> {
-    let url = format!("{}/query", cfg.engine_url.trim_end_matches('/'));
     let payload = json!({
         "query": query,
         "workspace": ws_id,
@@ -279,6 +318,11 @@ async fn post_engine_query(
         "gcs_token": auth.gcs_token,
         "s3_auth": auth.s3_auth,
     });
+    post_engine_json(cfg, "/query", payload).await
+}
+
+async fn post_engine_json(cfg: &CloudConfig, endpoint: &str, payload: JsonVal) -> Result<JsonVal> {
+    let url = format!("{}{endpoint}", cfg.engine_url.trim_end_matches('/'));
     let fut = tokio::task::spawn_blocking(move || -> Result<(u16, JsonVal)> {
         let resp = engine_http_agent()
             .post(&url)
@@ -295,14 +339,14 @@ async fn post_engine_query(
 
     let (status, val) = tokio::time::timeout(StdDuration::from_secs(60), fut)
         .await
-        .map_err(|_| ShaleError::Engine("Query timed out after 60s".into()))?
+        .map_err(|_| ShaleError::Engine("Engine request timed out after 60s".into()))?
         .map_err(|e| ShaleError::Engine(e.to_string()))??;
 
     if status >= 400 {
         let msg = val
             .get("error")
             .and_then(|v| v.as_str())
-            .unwrap_or("Engine query failed");
+            .unwrap_or("Engine request failed");
         return Err(ShaleError::Engine(msg.into()));
     }
     Ok(val)

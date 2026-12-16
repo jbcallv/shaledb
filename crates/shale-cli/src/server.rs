@@ -173,9 +173,15 @@ async fn handle_conn(mut stream: TcpStream, pool: Arc<EnginePool>) -> Result<()>
         }
         let auth = merge_auth(p.gdrive_token, p.dropbox_token, p.gcs_token, p.s3_auth);
         let pat = p.pattern;
-        let res = tokio::task::spawn_blocking(move || engine.discover_schemas(&pat, &auth))
-            .await
-            .map_err(|e| ShaleError::Engine(e.to_string()))?;
+        let res = tokio::task::spawn_blocking(move || -> Result<Vec<_>> {
+            let mut clusters = engine.discover_schemas(&pat, &auth)?;
+            for c in &mut clusters {
+                c.sample_file = display_inspect_path(&pat, engine.cache_root(), Path::new(&c.sample_file));
+            }
+            Ok(clusters)
+        })
+        .await
+        .map_err(|e| ShaleError::Engine(e.to_string()))?;
         return match res {
             Ok(clusters) => write_json(&mut stream, 200, &json!({"clusters": clusters}).to_string()).await,
             Err(e) => write_json(&mut stream, 400, &json!({"error": e.to_string()}).to_string()).await,
@@ -292,13 +298,33 @@ fn inspect_json(engine: &ShaleEngine, pattern: &str, auth: &CloudAuth, cloud_onl
             })
             .collect();
         files.push(json!({
-            "path": entry.path.display().to_string(),
+            "path": display_inspect_path(pattern, engine.cache_root(), &entry.path),
             "format": format!("{:?}", entry.format),
             "size_bytes": entry.size_bytes,
             "sheets": sheet_vals
         }));
     }
     Ok(json!({ "files": files }))
+}
+
+fn display_inspect_path(pattern: &str, cache_root: &Path, entry_path: &Path) -> String {
+    if is_remote_uri(pattern) {
+        let remote_root = cache_root.join("remote");
+        if let Ok(rel) = entry_path.strip_prefix(&remote_root) {
+            let mut comps = rel.components();
+            let _hash_dir = comps.next();
+            let clean: PathBuf = comps.collect();
+            if !clean.as_os_str().is_empty() {
+                return clean.display().to_string();
+            }
+        }
+        return entry_path
+            .file_name()
+            .and_then(|n| n.to_str())
+            .unwrap_or("remote_file")
+            .to_string();
+    }
+    entry_path.display().to_string()
 }
 
 fn verify_json(engine: &ShaleEngine, pattern: &str, schema_str: &str, auth: &CloudAuth, cloud_only: bool) -> Result<Value> {
@@ -320,7 +346,9 @@ fn verify_json(engine: &ShaleEngine, pattern: &str, schema_str: &str, auth: &Clo
                 continue;
             }
             let plan = StructuralSynthesizer.synthesize(&sheet, &schema)?;
-            let verified = verify_and_extract(&sheet, &plan, ExecutionMode::Strict)?;
+            let mut verified = verify_and_extract(&sheet, &plan, ExecutionMode::Strict)?;
+            verified.report.source_uri =
+                display_inspect_path(pattern, engine.cache_root(), Path::new(&verified.report.source_uri));
             reports.push(verified.report);
         }
     }

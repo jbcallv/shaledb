@@ -113,6 +113,83 @@ export async function mock<T>(method: string, path: string, body?: any): Promise
     if (!String(body?.query ?? '').trim()) throw Object.assign(new Error('expected {query}'), { status: 400 });
     return r(queryResult);
   }
+  if (p === '/schemas') {
+    const uri = String(body?.uri ?? '');
+    if (!uri) throw Object.assign(new Error('expected {uri}'), { status: 400 });
+    return r({
+      clusters: [
+        {
+          template_id: 'tpl_a1b2c3d4e5f6',
+          file_count: 340,
+          sample_file: 'Q1 vendors.xlsx',
+          sheet_name: 'Sheet1',
+          headers_preview: ['Vendor Name', 'Invoice Date', 'Total ($)'],
+          columns: [
+            { name: 'vendor_name', dtype: 'String', nullable: false, source_hint: 'Vendor Name' },
+            { name: 'invoice_date', dtype: 'Date', nullable: false, source_hint: 'Invoice Date' },
+            { name: 'total', dtype: 'Currency', nullable: false, source_hint: 'Total ($)' }
+          ]
+        },
+        {
+          template_id: 'tpl_98f7e6d5c4b3',
+          file_count: 72,
+          sample_file: 'inv_0412.pdf',
+          sheet_name: 'pdf_table_p1',
+          headers_preview: ['Bill To', 'Due Date', 'Balance Due'],
+          columns: [
+            { name: 'bill_to', dtype: 'String', nullable: false, source_hint: 'Bill To' },
+            { name: 'due_date', dtype: 'Date', nullable: true, source_hint: 'Due Date' },
+            { name: 'balance_due', dtype: 'Currency', nullable: false, source_hint: 'Balance Due' }
+          ]
+        }
+      ]
+    });
+  }
+  if (p === '/inspect') {
+    const uri = String(body?.uri ?? '');
+    if (!uri) throw Object.assign(new Error('expected {uri}'), { status: 400 });
+    return r({
+      files: [
+        {
+          path: 'Q1 vendors.xlsx',
+          format: 'Xlsx',
+          size_bytes: 18420,
+          sheets: [
+            {
+              name: 'Sheet1',
+              rows: 48,
+              cols: 4,
+              template_id: 'tpl_a1b2c3d4',
+              preview: [
+                ['ACME LOGISTICS - VENDOR LEDGER', '', '', ''],
+                ['Period: Q1 2026', '', '', ''],
+                ['Vendor Name', 'Invoice Date', 'Department', 'Total ($)'],
+                ['Acme Supply', '2026-03-04', 'Operations', '$12,480.00'],
+                ['Globex Freight', '2026-03-15', 'Shipping', '$7,940.00']
+              ]
+            }
+          ]
+        }
+      ]
+    });
+  }
+  if (p === '/verify') {
+    const uri = String(body?.uri ?? '');
+    const schema = String(body?.schema ?? '').trim();
+    if (!uri || !schema) throw Object.assign(new Error('uri and schema required'), { status: 400 });
+    return r({
+      reports: [
+        {
+          source_uri: 'Q1 vendors.xlsx',
+          sheet_name: 'Sheet1',
+          rows_extracted: 44,
+          rows_skipped: 2,
+          checks_passed: 3,
+          warnings: []
+        }
+      ]
+    });
+  }
   if (p === '/saved-queries' && method === 'GET') return r(db.saved);
   if (p.startsWith('/saved-queries')) {
     const id = p.split('/')[2];

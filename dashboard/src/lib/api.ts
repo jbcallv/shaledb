@@ -121,6 +121,51 @@ export interface S3Setup {
   permissions_policy: string;
 }
 
+export type ShaleDataType = 'String' | 'Int' | 'Float' | 'Currency' | 'Date' | 'Bool';
+
+export interface SchemaColumn {
+  name: string;
+  dtype: ShaleDataType;
+  nullable: boolean;
+  source_hint?: string | null;
+}
+
+export interface TemplateCluster {
+  template_id: string;
+  file_count: number;
+  sample_file: string;
+  sheet_name: string;
+  columns: SchemaColumn[];
+  headers_preview: string[];
+}
+
+export interface SchemasResult {
+  clusters: TemplateCluster[];
+}
+
+export interface InspectSheet {
+  name: string;
+  rows: number;
+  cols: number;
+  template_id: string;
+  preview: string[][];
+}
+
+export interface InspectFile {
+  path: string;
+  format: string;
+  size_bytes: number;
+  sheets: InspectSheet[];
+}
+
+export interface InspectResult {
+  files: InspectFile[];
+}
+
+export interface VerifyResult {
+  reports: QueryResult['verifications'];
+}
+
 export class ApiError extends Error {
   constructor(public status: number, message: string) {
     super(message);
@@ -176,6 +221,9 @@ export const api = {
   deleteSource: (id: string) => call<void>('DELETE', `/sources/${id}`),
 
   query: (query: string) => call<QueryResult>('POST', '/query', { query }),
+  schemas: (uri: string) => call<SchemasResult>('POST', '/schemas', { uri }),
+  inspect: (uri: string) => call<InspectResult>('POST', '/inspect', { uri }),
+  verify: (uri: string, schema: string) => call<VerifyResult>('POST', '/verify', { uri, schema }),
   savedQueries: () => call<SavedQuery[]>('GET', '/saved-queries'),
   saveQuery: (name: string, query: string, id?: string) =>
     call<SavedQuery>(id ? 'PUT' : 'POST', id ? `/saved-queries/${id}` : '/saved-queries', { name, query }),

@@ -430,4 +430,48 @@ async fn router_validates_queries_sources_and_pg_table_identifiers() {
         let (st, _) = dispatch_test(&state, "POST", "/api/destinations", None, &body).await;
         assert_eq!(st, 400, "expected 400 for bad table {bad_tbl:?}");
     }
+
+    // Hosted mode enforces tenant allowlist on /schemas, /inspect, and /verify too.
+    let hosted_dir = tempdir().unwrap();
+    let hosted_cfg = CloudConfig::from_env(hosted_dir.path().to_path_buf(), "http://127.0.0.1:18080".into(), false);
+    let hosted_crypto = Crypto::from_config(
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "000102030405060708090a0b0c0d0e0f",
+        hosted_dir.path(),
+        false,
+    )
+    .unwrap();
+    let hosted_store = CloudStore::open(None, hosted_dir.path()).await.unwrap();
+    let (user, _) = hosted_store
+        .upsert_user_identity("u_t", "w_t", "ext_t", "id_t", "t@acme.com", None, "email", "t@acme.com")
+        .await
+        .unwrap();
+    hosted_store
+        .update_workspace_billing("w_t", "cloud", Some("sub_t"), None, false)
+        .await
+        .unwrap();
+    let raw_sess = hosted_crypto.random_token(32).unwrap();
+    let exp = (chrono::Utc::now() + chrono::Duration::days(1)).to_rfc3339();
+    hosted_store
+        .create_session(&hosted_crypto.hash_token(&raw_sess), &user.id, "w_t", &exp)
+        .await
+        .unwrap();
+    let cookie = format!("shale_session={raw_sess}");
+    let hosted = AppState::new(hosted_cfg, hosted_store, hosted_crypto);
+
+    for ep in ["/api/schemas", "/api/inspect"] {
+        let (st, v) = dispatch_test(&hosted, "POST", ep, Some(&cookie), br#"{"uri":"./secret.xlsx"}"#).await;
+        assert_eq!(st, 400);
+        assert!(v["error"].as_str().unwrap().contains("disabled in hosted mode"));
+
+        let (st2, v2) = dispatch_test(&hosted, "POST", ep, Some(&cookie), br#"{"uri":"gdrive://unconnected"}"#).await;
+        assert_eq!(st2, 400);
+        assert!(v2["error"].as_str().unwrap().contains("not in this workspace"));
+    }
+
+    let (st_v, _) = dispatch_test(&hosted, "POST", "/api/verify", Some(&cookie), br#"{"uri":"gdrive://unconnected","schema":""}"#).await;
+    assert_eq!(st_v, 400);
+    let (st_v2, v_v2) = dispatch_test(&hosted, "POST", "/api/verify", Some(&cookie), br#"{"uri":"gdrive://unconnected","schema":"a:STRING"}"#).await;
+    assert_eq!(st_v2, 400);
+    assert!(v_v2["error"].as_str().unwrap().contains("not in this workspace"));
 }

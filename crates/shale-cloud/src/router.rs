@@ -9,9 +9,9 @@ use crate::oauth::{
 };
 use crate::store::CloudStore;
 use crate::syncer::{
-    delete_source_cache, execute_user_query, has_parent_traversal, provider_for_uri,
-    rerun_quarantine_item, run_destination, run_workspace_sync_all, sync_workspace_source,
-    test_postgres_connection,
+    delete_source_cache, execute_user_query, execute_workspace_tool, has_parent_traversal,
+    provider_for_uri, rerun_quarantine_item, run_destination, run_workspace_sync_all,
+    sync_workspace_source, test_postgres_connection,
 };
 use chrono::{Duration, Utc};
 use serde::Deserialize;
@@ -301,6 +301,9 @@ async fn dispatch(state: &AppState, req: HttpReq) -> HttpResp {
             handle_delete_source(state, &me, id).await
         }
         ("POST", "/query") => handle_query(state, &me, &req).await,
+        ("POST", "/schemas") => handle_source_tool(state, &me, &req, "/schemas", false).await,
+        ("POST", "/inspect") => handle_source_tool(state, &me, &req, "/inspect", false).await,
+        ("POST", "/verify") => handle_source_tool(state, &me, &req, "/verify", true).await,
         ("GET", "/saved-queries") => match state.store.list_saved_queries(&me.workspace.id).await {
             Ok(list) => HttpResp::json(200, &serde_json::to_value(&list).unwrap_or(JsonVal::Null)),
             Err(e) => HttpResp::err(500, &e.to_string()),
@@ -722,6 +725,45 @@ async fn handle_query(state: &AppState, me: &Me, req: &HttpReq) -> HttpResp {
         return HttpResp::err(400, "Query exceeds 32 KB size limit");
     }
     match execute_user_query(&state.cfg, &state.store, &state.crypto, me, &body.query).await {
+        Ok(val) => HttpResp::json(200, &val),
+        Err(e) => HttpResp::err(400, &e.to_string()),
+    }
+}
+
+#[derive(Deserialize)]
+struct SourceToolReq {
+    uri: String,
+    schema: Option<String>,
+}
+
+async fn handle_source_tool(
+    state: &AppState,
+    me: &Me,
+    req: &HttpReq,
+    endpoint: &str,
+    needs_schema: bool,
+) -> HttpResp {
+    let rl_key = format!("query:{}", me.user.id);
+    if !state.rate.allow(&rl_key, 60, StdDuration::from_secs(60)) {
+        return HttpResp::err(429, "Rate limit exceeded (60/min)");
+    }
+    let Ok(body) = serde_json::from_slice::<SourceToolReq>(&req.body) else {
+        return HttpResp::err(400, "Expected { uri }");
+    };
+    let uri = body.uri.trim();
+    if uri.is_empty() || uri.len() > 1024 || uri.chars().any(|c| c.is_control() || matches!(c, '"' | '\'' | '\n' | '\r')) {
+        return HttpResp::err(400, "Invalid source URI");
+    }
+    let schema = if needs_schema {
+        let s = body.schema.as_deref().map(str::trim).unwrap_or("");
+        if s.is_empty() || s.len() > 4096 {
+            return HttpResp::err(400, "Verification schema is required (1 to 4096 chars)");
+        }
+        Some(s)
+    } else {
+        None
+    };
+    match execute_workspace_tool(&state.cfg, &state.store, &state.crypto, me, endpoint, uri, schema).await {
         Ok(val) => HttpResp::json(200, &val),
         Err(e) => HttpResp::err(400, &e.to_string()),
     }

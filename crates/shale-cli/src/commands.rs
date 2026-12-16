@@ -115,11 +115,11 @@ pub fn parse_cli_schema(raw: &str) -> Result<Schema> {
         let ty_clean = ty.trim_end_matches('?').trim().to_ascii_uppercase();
         let dtype = match ty_clean.as_str() {
             "STRING" | "TEXT" => DataType::String,
-            "INT" => DataType::Int,
-            "FLOAT" => DataType::Float,
-            "CURRENCY" => DataType::Currency,
+            "INT" | "INTEGER" => DataType::Int,
+            "FLOAT" | "NUMBER" => DataType::Float,
+            "CURRENCY" | "MONEY" => DataType::Currency,
             "DATE" => DataType::Date,
-            "BOOL" => DataType::Bool,
+            "BOOL" | "BOOLEAN" => DataType::Bool,
             _ => return Err(ShaleError::Syntax { pos: 0, msg: format!("unknown type '{ty_clean}'") }),
         };
         cols.push(ColumnSpec { name: name.trim().to_string(), dtype, nullable, source_hint: None });

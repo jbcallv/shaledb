@@ -2,8 +2,18 @@ use serde::{Deserialize, Serialize};
 use shale_types::DataType;
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub enum ColumnSource {
+    TableCol(usize),
+    Metadata {
+        row: usize,
+        col: usize,
+        strip_prefix: Option<String>,
+    },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct ColumnMap {
-    pub source_col: usize,
+    pub source: ColumnSource,
     pub source_header: String,
     pub target_name: String,
     pub dtype: DataType,

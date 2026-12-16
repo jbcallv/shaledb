@@ -3,7 +3,7 @@ pub mod plan;
 pub mod structural;
 
 pub use llm::LlmSynthesizer;
-pub use plan::{ColumnMap, ExtractionPlan, TotalCheck};
+pub use plan::{ColumnMap, ColumnSource, ExtractionPlan, TotalCheck};
 pub use structural::StructuralSynthesizer;
 
 use shale_connectors::RawSheet;

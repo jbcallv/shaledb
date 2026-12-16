@@ -1,10 +1,17 @@
-use crate::plan::{ColumnMap, ExtractionPlan, TotalCheck};
+use crate::plan::{ColumnMap, ColumnSource, ExtractionPlan, TotalCheck};
 use crate::Synthesizer;
 use shale_connectors::{template_signature, RawCell, RawSheet};
-use shale_types::{parse_currency, ColumnSpec, DataType, Result, Schema, ShaleError};
+use shale_types::{parse_currency, parse_value, ColumnSpec, DataType, Result, Schema, ShaleError};
 
-const DEFAULT_SKIP_KEYWORDS: &[&str] = &["total", "subtotal", "grand total", "summary"];
-const DEFAULT_END_MARKERS: &[&str] = &["total", "grand total", "total:"];
+const DEFAULT_SKIP_KEYWORDS: &[&str] = &["total", "subtotal", "grand total", "summary", "billable hours"];
+const DEFAULT_END_MARKERS: &[&str] = &[
+    "total",
+    "grand total",
+    "total:",
+    "billable hours",
+    "total hours",
+    "net total",
+];
 
 pub struct StructuralSynthesizer;
 
@@ -37,7 +44,7 @@ fn find_header_row(sheet: &RawSheet, schema: &Schema) -> Result<usize> {
             .iter()
             .filter(|c| matches!(c, RawCell::Str(s) if !s.trim().is_empty()))
             .count();
-        if text_cells < schema.columns.len().min(2) && text_cells == 0 {
+        if text_cells == 0 {
             continue;
         }
 
@@ -68,30 +75,139 @@ fn map_columns(sheet: &RawSheet, header_row: usize, schema: &Schema) -> Result<V
     let mut mapped = Vec::with_capacity(schema.columns.len());
 
     for spec in &schema.columns {
-        let col = best_matching_col(row, spec).ok_or_else(|| {
-            ShaleError::Synthesis(format!("cannot map column '{}' in '{}'", spec.name, sheet.sheet_name))
-        })?;
-        mapped.push(ColumnMap {
-            source_col: col,
-            source_header: row[col].as_text().trim().to_string(),
-            target_name: spec.name.clone(),
-            dtype: spec.dtype,
-            nullable: spec.nullable,
-        });
+        let table_hit = best_matching_col(sheet, header_row, row, spec);
+        let meta_hit = find_metadata_anchor(sheet, header_row, spec);
+
+        match (table_hit, meta_hit) {
+            (Some((col, t_score)), Some((anchor, m_score))) if m_score > t_score => {
+                let _ = col;
+                mapped.push(anchor);
+            }
+            (Some((col, _)), _) => mapped.push(ColumnMap {
+                source: ColumnSource::TableCol(col),
+                source_header: row[col].as_text().trim().to_string(),
+                target_name: spec.name.clone(),
+                dtype: spec.dtype,
+                nullable: spec.nullable,
+            }),
+            (None, Some((anchor, _))) => mapped.push(anchor),
+            (None, None) => {
+                return Err(ShaleError::Synthesis(format!(
+                    "cannot map column '{}' in '{}'",
+                    spec.name, sheet.sheet_name
+                )));
+            }
+        }
     }
     Ok(mapped)
 }
 
-fn best_matching_col(row: &[RawCell], spec: &ColumnSpec) -> Option<usize> {
+fn best_matching_col(sheet: &RawSheet, header_row: usize, row: &[RawCell], spec: &ColumnSpec) -> Option<(usize, i32)> {
     row.iter()
         .enumerate()
         .filter_map(|(idx, cell)| {
             let text = cell.as_text();
-            let score = header_score(&text, &spec.name);
+            let base = header_score(&text, &spec.name);
+            if base < 40 {
+                return None;
+            }
+            let type_ok = sample_col_matches_type(sheet, header_row + 1, idx, spec.dtype);
+            let score = if type_ok { base } else { base - 50 };
             (score >= 40).then_some((idx, score))
         })
         .max_by_key(|(_, score)| *score)
-        .map(|(idx, _)| idx)
+}
+
+fn sample_col_matches_type(sheet: &RawSheet, start_row: usize, col: usize, dtype: DataType) -> bool {
+    let mut checked = 0;
+    for row in sheet.rows.iter().skip(start_row).take(15) {
+        let Some(cell) = row.get(col) else { continue };
+        if cell.is_empty() {
+            continue;
+        }
+        checked += 1;
+        if parse_value(&cell.as_text(), dtype).is_some_and(|v| !v.is_null()) {
+            return true;
+        }
+        if checked >= 5 {
+            break;
+        }
+    }
+    checked == 0
+}
+
+fn find_metadata_anchor(sheet: &RawSheet, header_row: usize, spec: &ColumnSpec) -> Option<(ColumnMap, i32)> {
+    for (r, row) in sheet.rows.iter().enumerate().take(header_row) {
+        for (c, cell) in row.iter().enumerate() {
+            let text = cell.as_text();
+            let trimmed = text.trim();
+            if trimmed.is_empty() {
+                continue;
+            }
+            if let Some((key, val)) = trimmed.split_once(':') {
+                let score = header_score(key, &spec.name);
+                if score >= 60 {
+                    if !val.trim().is_empty() && parse_value(val.trim(), spec.dtype).is_some() {
+                        return Some((
+                            ColumnMap {
+                                source: ColumnSource::Metadata {
+                                    row: r,
+                                    col: c,
+                                    strip_prefix: Some(format!("{key}:")),
+                                },
+                                source_header: key.trim().to_string(),
+                                target_name: spec.name.clone(),
+                                dtype: spec.dtype,
+                                nullable: spec.nullable,
+                            },
+                            score,
+                        ));
+                    }
+                    if let Some(vc) = find_adjacent_value(row, c + 1, spec.dtype) {
+                        return Some((
+                            ColumnMap {
+                                source: ColumnSource::Metadata { row: r, col: vc, strip_prefix: None },
+                                source_header: key.trim().to_string(),
+                                target_name: spec.name.clone(),
+                                dtype: spec.dtype,
+                                nullable: spec.nullable,
+                            },
+                            score,
+                        ));
+                    }
+                }
+            } else {
+                let score = header_score(trimmed, &spec.name);
+                if score >= 80
+                    && let Some(vc) = find_adjacent_value(row, c + 1, spec.dtype)
+                {
+                    return Some((
+                        ColumnMap {
+                            source: ColumnSource::Metadata { row: r, col: vc, strip_prefix: None },
+                            source_header: trimmed.to_string(),
+                            target_name: spec.name.clone(),
+                            dtype: spec.dtype,
+                            nullable: spec.nullable,
+                        },
+                        score,
+                    ));
+                }
+            }
+        }
+    }
+    None
+}
+
+fn find_adjacent_value(row: &[RawCell], start_col: usize, dtype: DataType) -> Option<usize> {
+    for (vc, cell) in row.iter().enumerate().skip(start_col) {
+        if cell.is_empty() {
+            continue;
+        }
+        if parse_value(&cell.as_text(), dtype).is_some_and(|v| !v.is_null()) {
+            return Some(vc);
+        }
+    }
+    None
 }
 
 pub fn header_score(raw_header: &str, target_name: &str) -> i32 {
@@ -152,13 +268,14 @@ fn detect_total_checks(sheet: &RawSheet, data_start_row: usize, columns: &[Colum
         }
         checks.clear();
         for col in columns {
+            let ColumnSource::TableCol(src_col) = col.source else { continue };
             if !matches!(col.dtype, DataType::Currency | DataType::Float | DataType::Int) {
                 continue;
             }
-            if row.get(col.source_col).and_then(parse_numeric_cell).is_some() {
+            if row.get(src_col).and_then(parse_numeric_cell).is_some() {
                 checks.push(TotalCheck {
                     target_col: col.target_name.clone(),
-                    cell_col: col.source_col,
+                    cell_col: src_col,
                 });
             }
         }

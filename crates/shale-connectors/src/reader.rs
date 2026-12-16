@@ -1,4 +1,5 @@
 use crate::discover::{SourceFile, SourceFormat};
+use crate::document::{read_docx, read_image, read_pdf, read_text};
 use crate::sheet::{RawCell, RawSheet};
 use calamine::{open_workbook_auto, Data, Reader};
 use serde_json::Value as JsonVal;
@@ -11,6 +12,10 @@ pub fn read_sheets(source: &SourceFile) -> Result<Vec<RawSheet>> {
         SourceFormat::Xlsx => read_xlsx(source),
         SourceFormat::Csv => read_csv(source),
         SourceFormat::Json => read_json(source),
+        SourceFormat::Pdf => read_pdf(source),
+        SourceFormat::Docx => read_docx(source),
+        SourceFormat::Text => read_text(source),
+        SourceFormat::Image => read_image(source),
     }
 }
 

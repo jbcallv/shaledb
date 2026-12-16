@@ -8,6 +8,10 @@ pub enum SourceFormat {
     Xlsx,
     Csv,
     Json,
+    Pdf,
+    Docx,
+    Text,
+    Image,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -44,6 +48,10 @@ fn detect_format(path: &Path) -> Option<SourceFormat> {
         "xlsx" | "xls" | "ods" => Some(SourceFormat::Xlsx),
         "csv" | "tsv" => Some(SourceFormat::Csv),
         "json" | "jsonl" => Some(SourceFormat::Json),
+        "pdf" => Some(SourceFormat::Pdf),
+        "docx" => Some(SourceFormat::Docx),
+        "txt" | "md" | "log" => Some(SourceFormat::Text),
+        "png" | "jpg" | "jpeg" | "webp" | "tiff" => Some(SourceFormat::Image),
         _ => None,
     }
 }

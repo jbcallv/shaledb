@@ -1,6 +1,6 @@
 use serde::{Deserialize, Serialize};
 use shale_connectors::{RawCell, RawSheet};
-use shale_synthesizer::{ColumnMap, ExtractionPlan};
+use shale_synthesizer::{ColumnMap, ColumnSource, ExtractionPlan};
 use shale_types::{parse_currency, parse_value, ColumnSpec, ExecutionMode, Provenance, Result, Schema, ShaleError, Value};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -91,11 +91,16 @@ fn find_end_row(sheet: &RawSheet, plan: &ExtractionPlan) -> Option<usize> {
 }
 
 fn should_skip_row(sheet: &RawSheet, row_idx: usize, plan: &ExtractionPlan) -> bool {
-    let all_mapped_empty = plan
+    let table_cols: Vec<usize> = plan
         .columns
         .iter()
-        .all(|c| sheet.cell(row_idx, c.source_col).is_empty());
-    if all_mapped_empty {
+        .filter_map(|c| match c.source {
+            ColumnSource::TableCol(col) => Some(col),
+            ColumnSource::Metadata { .. } => None,
+        })
+        .collect();
+
+    if !table_cols.is_empty() && table_cols.iter().all(|&col| sheet.cell(row_idx, col).is_empty()) {
         return true;
     }
 
@@ -117,20 +122,31 @@ fn parse_row(
 ) -> Result<Vec<Value>> {
     let mut out = Vec::with_capacity(columns.len());
     for col in columns {
-        let raw = sheet.cell(row_idx, col.source_col).as_text();
+        let (cell_r, cell_c, raw) = match &col.source {
+            ColumnSource::TableCol(c) => (row_idx, *c, sheet.cell(row_idx, *c).as_text()),
+            ColumnSource::Metadata { row, col: c, strip_prefix } => {
+                let text = sheet.cell(*row, *c).as_text();
+                let cleaned = strip_prefix
+                    .as_deref()
+                    .and_then(|p| text.trim().strip_prefix(p))
+                    .map_or_else(|| text.clone(), |v| v.trim().to_string());
+                (*row, *c, cleaned)
+            }
+        };
+
         match parse_value(&raw, col.dtype) {
             Some(Value::Null) if !col.nullable => {
                 if mode == ExecutionMode::Strict {
                     return Err(ShaleError::StrictType {
                         file: sheet.source_uri.clone(),
                         sheet: sheet.sheet_name.clone(),
-                        row: row_idx + 1,
-                        col: col.source_col + 1,
+                        row: cell_r + 1,
+                        col: cell_c + 1,
                         raw,
                         expected: format!("non-null {:?}", col.dtype),
                     });
                 }
-                warnings.push(format!("R{}C{}: missing required '{}'", row_idx + 1, col.source_col + 1, col.target_name));
+                warnings.push(format!("R{}C{}: missing required '{}'", cell_r + 1, cell_c + 1, col.target_name));
                 out.push(Value::Null);
             }
             Some(val) => out.push(val),
@@ -139,13 +155,13 @@ fn parse_row(
                     return Err(ShaleError::StrictType {
                         file: sheet.source_uri.clone(),
                         sheet: sheet.sheet_name.clone(),
-                        row: row_idx + 1,
-                        col: col.source_col + 1,
+                        row: cell_r + 1,
+                        col: cell_c + 1,
                         raw,
                         expected: format!("{:?}", col.dtype),
                     });
                 }
-                warnings.push(format!("R{}C{}: coerced invalid '{raw}' to null", row_idx + 1, col.source_col + 1));
+                warnings.push(format!("R{}C{}: coerced invalid '{raw}' to null", cell_r + 1, cell_c + 1));
                 out.push(Value::Null);
             }
         }

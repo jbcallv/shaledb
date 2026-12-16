@@ -1,7 +1,11 @@
 use rust_xlsxwriter::Workbook;
-use shale_connectors::{discover_sources, read_sheets, template_signature};
+use shale_connectors::{discover_sources, read_sheets, template_signature, SourceFormat};
+use std::fs::{self, File};
+use std::io::Write;
 use std::path::Path;
 use tempfile::tempdir;
+use zip::write::SimpleFileOptions;
+use zip::ZipWriter;
 
 fn write_cursed_invoice_xlsx(path: &Path, amounts: &[f64]) {
     let mut wb = Workbook::new();
@@ -44,4 +48,77 @@ fn discovers_reads_and_fingerprints_cursed_xlsx() {
     assert_eq!(s1[0].sheet_name, "Q1_Invoices");
     assert_eq!(s1[0].cell(3, 1).as_text(), "Vendor Name");
     assert_eq!(template_signature(&s1[0]), template_signature(&s2[0]));
+}
+
+fn write_minimal_docx(path: &Path) {
+    let xml = r#"<?xml version="1.0" encoding="UTF-8" standalone="yes"?>
+<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+  <w:body>
+    <w:p><w:r><w:t>Master Services Agreement</w:t></w:r></w:p>
+    <w:tbl>
+      <w:tr><w:tc><w:p><w:r><w:t>Service</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>Fee</w:t></w:r></w:p></w:tc></w:tr>
+      <w:tr><w:tc><w:p><w:r><w:t>Audit</w:t></w:r></w:p></w:tc><w:tc><w:p><w:r><w:t>$2,500.00</w:t></w:r></w:p></w:tc></w:tr>
+    </w:tbl>
+  </w:body>
+</w:document>"#;
+    let file = File::create(path).unwrap();
+    let mut zip = ZipWriter::new(file);
+    zip.start_file("word/document.xml", SimpleFileOptions::default()).unwrap();
+    zip.write_all(xml.as_bytes()).unwrap();
+    zip.finish().unwrap();
+}
+
+fn minimal_pdf_bytes(text: &str) -> Vec<u8> {
+    let body = format!("BT /F1 12 Tf 72 720 Td ({text}) Tj ET");
+    let objs = [
+        "1 0 obj << /Type /Catalog /Pages 2 0 R >> endobj\n".to_string(),
+        "2 0 obj << /Type /Pages /Kids [3 0 R] /Count 1 >> endobj\n".to_string(),
+        "3 0 obj << /Type /Page /Parent 2 0 R /MediaBox [0 0 612 792] /Contents 4 0 R /Resources << /Font << /F1 5 0 R >> >> >> endobj\n".to_string(),
+        format!("4 0 obj << /Length {} >> stream\n{body}\nendstream endobj\n", body.len()),
+        "5 0 obj << /Type /Font /Subtype /Type1 /BaseFont /Helvetica >> endobj\n".to_string(),
+    ];
+    let mut out = b"%PDF-1.4\n".to_vec();
+    let mut offsets = Vec::new();
+    for obj in &objs {
+        offsets.push(out.len());
+        out.extend_from_slice(obj.as_bytes());
+    }
+    let xref_pos = out.len();
+    out.extend_from_slice(format!("xref\n0 {}\n0000000000 65535 f \n", objs.len() + 1).as_bytes());
+    for off in offsets {
+        out.extend_from_slice(format!("{off:010} 00000 n \n").as_bytes());
+    }
+    out.extend_from_slice(
+        format!("trailer << /Size {} /Root 1 0 R >>\nstartxref\n{xref_pos}\n%%EOF\n", objs.len() + 1).as_bytes(),
+    );
+    out
+}
+
+#[test]
+fn reads_docx_pdf_and_markdown() {
+    let dir = tempdir().unwrap();
+    let docx_path = dir.path().join("contract.docx");
+    let pdf_path = dir.path().join("summary.pdf");
+    let md_path = dir.path().join("notes.md");
+
+    write_minimal_docx(&docx_path);
+    fs::write(&pdf_path, minimal_pdf_bytes("Rust Agentic Systems")).unwrap();
+    fs::write(&md_path, "# Title\nShip fast\n").unwrap();
+
+    let docx_src = discover_sources(docx_path.to_str().unwrap()).unwrap();
+    assert_eq!(docx_src[0].format, SourceFormat::Docx);
+    let docx_sheets = read_sheets(&docx_src[0]).unwrap();
+    assert_eq!(docx_sheets.len(), 2);
+    assert_eq!(docx_sheets[0].cell(1, 1).as_text(), "Master Services Agreement");
+    assert_eq!(docx_sheets[1].cell(1, 1).as_text(), "$2,500.00");
+
+    let pdf_src = discover_sources(pdf_path.to_str().unwrap()).unwrap();
+    assert_eq!(pdf_src[0].format, SourceFormat::Pdf);
+    let pdf_sheets = read_sheets(&pdf_src[0]).unwrap();
+    assert!(pdf_sheets[0].cell(1, 2).as_text().contains("Rust Agentic Systems"));
+
+    let md_src = discover_sources(md_path.to_str().unwrap()).unwrap();
+    assert_eq!(md_src[0].format, SourceFormat::Text);
+    let md_sheets = read_sheets(&md_src[0]).unwrap();
+    assert_eq!(md_sheets[0].cell(2, 1).as_text(), "Ship fast");
 }

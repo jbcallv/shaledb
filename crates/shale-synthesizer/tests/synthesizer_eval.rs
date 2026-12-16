@@ -1,5 +1,5 @@
 use shale_connectors::{RawCell, RawSheet};
-use shale_synthesizer::{StructuralSynthesizer, Synthesizer};
+use shale_synthesizer::{ColumnSource, StructuralSynthesizer, Synthesizer};
 use shale_types::{ColumnSpec, DataType, Schema};
 
 #[test]
@@ -58,9 +58,9 @@ fn synthesizes_offset_cursed_layout_with_total_check() {
     let plan = StructuralSynthesizer.synthesize(&sheet, &schema).unwrap();
     assert_eq!(plan.header_row, 2);
     assert_eq!(plan.data_start_row, 3);
-    assert_eq!(plan.columns[0].source_col, 1);
-    assert_eq!(plan.columns[1].source_col, 3);
-    assert_eq!(plan.columns[2].source_col, 4);
+    assert_eq!(plan.columns[0].source, ColumnSource::TableCol(1));
+    assert_eq!(plan.columns[1].source, ColumnSource::TableCol(3));
+    assert_eq!(plan.columns[2].source, ColumnSource::TableCol(4));
     assert_eq!(plan.total_checks.len(), 1);
     assert_eq!(plan.total_checks[0].cell_col, 3);
 }

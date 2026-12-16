@@ -1,4 +1,5 @@
 pub mod discover;
+pub mod document;
 pub mod fingerprint;
 pub mod reader;
 pub mod sheet;

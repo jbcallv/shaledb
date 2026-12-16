@@ -99,3 +99,62 @@ async fn joins_messy_xlsx_with_csv_and_supports_semantic_filter() {
     assert_eq!(vendors.len(), 1);
     assert_eq!(vendors.value(0), "Acme");
 }
+
+fn write_cursed_timesheet(path: &Path, week_ending: &str, daily_hours: f64) {
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet();
+    ws.write_string(0, 0, "Call Consulting LLC").unwrap();
+    ws.write_string(0, 7, "Week Ending:").unwrap();
+    ws.write_string(0, 9, week_ending).unwrap();
+    ws.write_string(1, 0, "Consultant Name:   Joseph Call").unwrap();
+
+    for (idx, day) in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Weekly Total"].iter().enumerate() {
+        ws.write_string(2, 1 + idx as u16, *day).unwrap();
+    }
+    for d in 0..5u16 {
+        ws.write_number(6, 1 + d, daily_hours).unwrap();
+    }
+    let weekly = daily_hours * 5.0;
+    ws.write_number(6, 8, weekly).unwrap();
+
+    ws.write_string(11, 0, "Billable Hours:").unwrap();
+    for d in 0..5u16 {
+        ws.write_number(11, 1 + d, daily_hours).unwrap();
+    }
+    ws.write_number(11, 8, weekly).unwrap();
+    ws.write_string(14, 0, "Client Manager Name:").unwrap();
+    ws.write_string(15, 5, "Date: 12/21/2026").unwrap();
+    wb.save(path).unwrap();
+}
+
+#[tokio::test]
+async fn queries_cursed_timesheets_with_header_metadata_and_billable_hours_proof() {
+    let dir = tempdir().unwrap();
+    let ts_dir = dir.path().join("ts");
+    fs::create_dir_all(&ts_dir).unwrap();
+    write_cursed_timesheet(&ts_dir.join("w1.xlsx"), "11/27/2026", 7.5);
+    write_cursed_timesheet(&ts_dir.join("w2.xlsx"), "12/18/2026", 8.0);
+
+    let engine = ShaleEngine::new(dir.path().join("cache")).unwrap();
+    let query = format!(
+        r#"
+        FROM source("{}/*.xlsx") AS ts
+        MODE STRICT
+        EXTRACT {{ consultant_name: STRING, week_ending: DATE, mon: FLOAT?, weekly_total: FLOAT }}
+        AGGREGATE SUM(ts.weekly_total) AS hours BY ts.consultant_name, ts.week_ending
+        ORDER BY ts.week_ending ASC
+        "#,
+        ts_dir.display()
+    );
+
+    let res = engine.execute(&query).await.unwrap();
+    let names = res.batches[0].column(0).as_any().downcast_ref::<StringArray>().unwrap();
+    let weeks = res.batches[0].column(1).as_any().downcast_ref::<StringArray>().unwrap();
+    let hours = res.batches[0].column(2).as_any().downcast_ref::<Float64Array>().unwrap();
+
+    assert_eq!(names.value(0), "Joseph Call");
+    assert_eq!(weeks.value(0), "2026-11-27");
+    assert!((hours.value(0) - 37.5).abs() < 1e-6);
+    assert_eq!(weeks.value(1), "2026-12-18");
+    assert!((hours.value(1) - 40.0).abs() < 1e-6);
+}

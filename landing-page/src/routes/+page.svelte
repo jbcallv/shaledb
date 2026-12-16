@@ -31,6 +31,13 @@
   <meta property="og:title" content="ShaleDB · Query the mess. Prove the numbers." />
   <meta property="og:description" content="Turn spreadsheets, PDFs and scans into verified answers in milliseconds. No data team, no AI guessing at your numbers." />
   <meta name="theme-color" content="#0A0B0D" />
+  <link rel="canonical" href="https://shaledb.com/" />
+  <meta property="og:url" content="https://shaledb.com/" />
+  <meta property="og:type" content="website" />
+  <meta property="og:site_name" content="ShaleDB" />
+  <meta name="twitter:card" content="summary" />
+  <meta name="twitter:title" content="ShaleDB · Query the mess. Prove the numbers." />
+  <meta name="twitter:description" content="Turn spreadsheets, PDFs and scans into verified answers in milliseconds. Free for developers." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
   <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />

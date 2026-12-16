@@ -218,3 +218,26 @@ async fn hosted_mode_enforces_auth_and_plan_gate() {
     let (st, _) = dispatch_test(&state, "GET", "/api/sources", Some(&cookie), b"").await;
     assert_eq!(st, 200);
 }
+
+#[tokio::test]
+async fn supabase_auth_builds_authorize_url_when_configured() {
+    let dir = tempdir().unwrap();
+    let mut cfg = CloudConfig::from_env(dir.path().to_path_buf(), "http://127.0.0.1:18080".into(), false);
+    cfg.api_public_url = "https://dashboard.shaledb.com".into();
+    cfg.supabase_url = Some("https://demo.supabase.co".into());
+    cfg.supabase_anon_key = Some("sb_anon_demo".into());
+    let crypto = Crypto::from_config(
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "000102030405060708090a0b0c0d0e0f",
+        dir.path(),
+        false,
+    )
+    .unwrap();
+    let store = CloudStore::open(None, dir.path()).await.unwrap();
+    let url = shale_cloud::oauth::start_login_oauth(&cfg, &store, &crypto, "github")
+        .await
+        .unwrap();
+    assert!(url.starts_with("https://demo.supabase.co/auth/v1/authorize?"));
+    assert!(url.contains("provider=github"));
+    assert!(url.contains("redirect_to=https%3A%2F%2Fdashboard.shaledb.com%2Fapi%2Fauth%2Fsupabase%2Fcallback"));
+}

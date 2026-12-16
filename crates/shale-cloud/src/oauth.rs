@@ -9,6 +9,19 @@ use shale_types::{Result, ShaleError};
 use url::Url;
 
 pub async fn start_login_oauth(cfg: &CloudConfig, store: &CloudStore, crypto: &Crypto, provider: &str) -> Result<String> {
+    if let Some(sb_url) = cfg.supabase_url.as_deref().filter(|_| cfg.has_supabase_auth()) {
+        if !matches!(provider, "google" | "github") {
+            return Err(ShaleError::Engine(format!("Unsupported login provider: {provider}")));
+        }
+        let redirect = format!(
+            "{}/api/auth/supabase/callback",
+            cfg.api_public_url.trim_end_matches('/')
+        );
+        return build_url(
+            &format!("{}/auth/v1/authorize", sb_url.trim_end_matches('/')),
+            &[("provider", provider), ("redirect_to", &redirect)],
+        );
+    }
     let state = crypto.random_token(24)?;
     store
         .put_oauth_state(&OAuthState {
@@ -140,6 +153,17 @@ fn github_primary_email(access: &str) -> Result<String> {
 }
 
 pub async fn send_magic_link(cfg: &CloudConfig, store: &CloudStore, crypto: &Crypto, email: &str) -> Result<()> {
+    if let (Some(sb_url), Some(anon)) = (cfg.supabase_url.clone(), cfg.supabase_anon_key.clone()) {
+        let redirect = format!(
+            "{}/api/auth/supabase/callback",
+            cfg.api_public_url.trim_end_matches('/')
+        );
+        let to = email.trim().to_lowercase();
+        tokio::task::spawn_blocking(move || send_supabase_magic_link(&sb_url, &anon, &to, &redirect))
+            .await
+            .map_err(|e| ShaleError::Engine(e.to_string()))??;
+        return Ok(());
+    }
     let raw = crypto.random_token(32)?;
     let hash = crypto.hash_token(&raw);
     store
@@ -163,6 +187,47 @@ pub async fn send_magic_link(cfg: &CloudConfig, store: &CloudStore, crypto: &Cry
         return Err(misconfigured("Email delivery"));
     }
     Ok(())
+}
+
+fn send_supabase_magic_link(sb_url: &str, anon_key: &str, email: &str, redirect_to: &str) -> Result<()> {
+    let url = build_url(
+        &format!("{}/auth/v1/otp", sb_url.trim_end_matches('/')),
+        &[("redirect_to", redirect_to)],
+    )?;
+    let resp = ureq::post(&url)
+        .header("apikey", anon_key)
+        .header("Authorization", &format!("Bearer {anon_key}"))
+        .send_json(json!({ "email": email, "create_user": true }))
+        .map_err(|e| ShaleError::Engine(format!("Supabase magic link failed: {e}")))?;
+    if !resp.status().is_success() {
+        return Err(ShaleError::Engine(format!("Supabase Auth error: {}", resp.status())));
+    }
+    Ok(())
+}
+
+pub async fn verify_supabase_token(cfg: &CloudConfig, access_token: &str) -> Result<(String, Option<String>, String)> {
+    let sb_url = cfg.supabase_url.clone().ok_or_else(|| misconfigured("Supabase Auth"))?;
+    let anon = cfg.supabase_anon_key.clone().ok_or_else(|| misconfigured("Supabase Auth"))?;
+    let tok = access_token.to_string();
+    tokio::task::spawn_blocking(move || {
+        let url = format!("{}/auth/v1/user", sb_url.trim_end_matches('/'));
+        let mut resp = ureq::get(&url)
+            .header("apikey", &anon)
+            .header("Authorization", &format!("Bearer {tok}"))
+            .call()
+            .map_err(|e| ShaleError::Engine(format!("Invalid Supabase session: {e}")))?;
+        let user: JsonVal = resp.body_mut().read_json().map_err(|e| ShaleError::Engine(e.to_string()))?;
+        let id = req_str(&user, "id")?.to_string();
+        let email = req_str(&user, "email")?.to_string();
+        let name = user
+            .get("user_metadata")
+            .and_then(|m| m.get("full_name").or_else(|| m.get("name")))
+            .and_then(|v| v.as_str())
+            .map(str::to_string);
+        Ok((email, name, id))
+    })
+    .await
+    .map_err(|e| ShaleError::Engine(e.to_string()))?
 }
 
 fn send_resend_email(api_key: &str, from: &str, to: &str, verify_url: &str) -> Result<()> {

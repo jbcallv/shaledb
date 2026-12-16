@@ -18,12 +18,15 @@ lopdf.workspace = true
 pdf-extract.workspace = true
 quick-xml.workspace = true
 ring.workspace = true
+rustls.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 shale-types = { path = "../shale-types" }
 tokio.workspace = true
 tokio-postgres.workspace = true
+tokio-postgres-rustls.workspace = true
 ureq.workspace = true
+webpki-roots.workspace = true
 zip.workspace = true
 
 [dev-dependencies]

@@ -307,12 +307,9 @@ pub async fn rerun_quarantine_item(
 }
 
 pub async fn test_postgres_connection(dsn: &str) -> Result<()> {
-    let (client, conn) = tokio_postgres::connect(dsn, tokio_postgres::NoTls)
+    let client = shale_connectors::connect_postgres(dsn)
         .await
         .map_err(|e| ShaleError::Engine(format!("Postgres connection failed: {e}")))?;
-    tokio::spawn(async move {
-        let _ = conn.await;
-    });
     client
         .simple_query("SELECT 1")
         .await

@@ -50,7 +50,7 @@ docker build -t shaledb-cloud .
 docker run -p 8787:8787 -v shale_data:/data --env-file .env shaledb-cloud
 ```
 
-See [`.env.example`](https://github.com/jbcallv/shaledb/blob/main/.env.example) for required environment variables (`DATABASE_URL`, `TOKEN_ENC_KEY`, `SESSION_SECRET`, OAuth client IDs, `AWS_*`, `STRIPE_*`, and `RESEND_API_KEY`).
+See [`.env.example`](https://github.com/jbcallv/shaledb/blob/main/.env.example) for required environment variables (`DATABASE_URL` via Supabase Session Pooler with `?sslmode=require`, `SUPABASE_URL`, `SUPABASE_ANON_KEY`, `TOKEN_ENC_KEY`, `SESSION_SECRET`, OAuth storage keys, `AWS_*`, and `STRIPE_*`).
 
 ### Dashboard & Docs on Netlify
 - **Dashboard:** deploy `dashboard/` (`base = "dashboard"`, `publish = "build"`). `dashboard/netlify.toml` proxies `/api/*` to `https://api.shaledb.com/api/:splat` so session cookies stay first-party. Set `PUBLIC_MOCK=0` in Netlify build env vars.

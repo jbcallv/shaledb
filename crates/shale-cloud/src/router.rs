@@ -5,7 +5,7 @@ use crate::models::{Destination, Me, SavedQuery, Source};
 use crate::oauth::{
     browse_connection, connect_s3_role, finish_connection_oauth, finish_login_oauth,
     revoke_connection_token, s3_setup_payload, send_magic_link, start_connection_oauth,
-    start_login_oauth,
+    start_login_oauth, verify_supabase_token,
 };
 use crate::store::CloudStore;
 use crate::syncer::{
@@ -110,6 +110,14 @@ impl HttpResp {
         }
     }
 
+    fn html(status: u16, markup: String) -> Self {
+        Self {
+            status,
+            headers: vec![("Content-Type".into(), "text/html; charset=utf-8".into())],
+            body: markup.into_bytes(),
+        }
+    }
+
     fn with_cookie(mut self, cookie: String) -> Self {
         self.headers.push(("Set-Cookie".into(), cookie));
         self
@@ -182,6 +190,8 @@ async fn dispatch(state: &AppState, req: HttpReq) -> HttpResp {
         ("GET", "/auth/github/start") => return handle_login_start(state, "github").await,
         ("GET", "/auth/google/callback") => return handle_login_callback(state, &req, "google").await,
         ("GET", "/auth/github/callback") => return handle_login_callback(state, &req, "github").await,
+        ("GET", "/auth/supabase/callback") => return handle_supabase_callback(state, &req),
+        ("POST", "/auth/supabase/session") => return handle_supabase_session(state, &req).await,
         ("POST", "/auth/logout") => return handle_logout(state, &req).await,
         _ => {}
     }
@@ -435,14 +445,13 @@ async fn handle_login_callback(state: &AppState, req: &HttpReq, provider: &str) 
     }
 }
 
-async fn issue_session_redirect(
+async fn create_session_cookie(
     state: &AppState,
     email: &str,
     name: Option<&str>,
     provider: &str,
     subject: &str,
-    dash: &str,
-) -> Result<HttpResp> {
+) -> Result<String> {
     let uid = state.crypto.random_id("usr")?;
     let wid = state.crypto.random_id("ws")?;
     let ext_id = state.crypto.random_id("shale")?;
@@ -455,8 +464,63 @@ async fn issue_session_redirect(
     let sess_hash = state.crypto.hash_token(&raw_sess);
     let exp = (Utc::now() + Duration::days(30)).to_rfc3339();
     state.store.create_session(&sess_hash, &user.id, &ws.id, &exp).await?;
-    let cookie = format_session_cookie(&raw_sess, 2_592_000, state.cfg.is_https());
+    Ok(format_session_cookie(&raw_sess, 2_592_000, state.cfg.is_https()))
+}
+
+async fn issue_session_redirect(
+    state: &AppState,
+    email: &str,
+    name: Option<&str>,
+    provider: &str,
+    subject: &str,
+    dash: &str,
+) -> Result<HttpResp> {
+    let cookie = create_session_cookie(state, email, name, provider, subject).await?;
     Ok(HttpResp::redirect(&format!("{dash}/")).with_cookie(cookie))
+}
+
+fn handle_supabase_callback(state: &AppState, req: &HttpReq) -> HttpResp {
+    let dash = state.cfg.public_dashboard_url.trim_end_matches('/');
+    if let Some(err) = req.query.get("error_description").or_else(|| req.query.get("error")) {
+        return login_err_redirect(dash, err);
+    }
+    let dash_js = serde_json::to_string(dash).unwrap_or_else(|_| "\"/\"".into());
+    let html = format!(
+        r#"<!doctype html><meta charset="utf-8"><title>Signing in…</title>
+<body style="background:#0B0C0E;color:#ECEDEE;font-family:system-ui,sans-serif;display:grid;place-items:center;height:100vh;margin:0">
+<p>Completing sign-in…</p>
+<script>(async()=>{{
+  const d={dash_js};
+  const h=new URLSearchParams(location.hash.slice(1));
+  const err=h.get('error_description')||h.get('error');
+  const tok=h.get('access_token');
+  if(err){{location.replace(d+'/login?error='+encodeURIComponent(err));return;}}
+  if(!tok){{location.replace(d+'/login?error='+encodeURIComponent('Missing sign-in token'));return;}}
+  const r=await fetch('/api/auth/supabase/session',{{method:'POST',credentials:'include',headers:{{'Content-Type':'application/json'}},body:JSON.stringify({{access_token:tok}})}});
+  if(r.ok){{location.replace(d+'/');}}
+  else{{const j=await r.json().catch(()=>({{}}));location.replace(d+'/login?error='+encodeURIComponent(j.error||'Sign-in failed'));}}
+}})();</script></body>"#
+    );
+    HttpResp::html(200, html)
+}
+
+#[derive(Deserialize)]
+struct SupabaseSessionReq {
+    access_token: String,
+}
+
+async fn handle_supabase_session(state: &AppState, req: &HttpReq) -> HttpResp {
+    let Ok(body) = serde_json::from_slice::<SupabaseSessionReq>(&req.body) else {
+        return HttpResp::err(400, "access_token required");
+    };
+    let (email, name, sub) = match verify_supabase_token(&state.cfg, &body.access_token).await {
+        Ok(u) => u,
+        Err(e) => return HttpResp::err(401, &e.to_string()),
+    };
+    match create_session_cookie(state, &email, name.as_deref(), "supabase", &sub).await {
+        Ok(cookie) => HttpResp::json(200, &json!({ "ok": true })).with_cookie(cookie),
+        Err(e) => HttpResp::err(500, &e.to_string()),
+    }
 }
 
 async fn handle_logout(state: &AppState, req: &HttpReq) -> HttpResp {

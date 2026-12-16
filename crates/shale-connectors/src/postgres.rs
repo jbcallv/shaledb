@@ -2,8 +2,59 @@ use crate::discover::SourceFile;
 use crate::sheet::{RawCell, RawSheet};
 use bytes::Bytes;
 use futures_util::{pin_mut, SinkExt};
+use rustls::{ClientConfig, RootCertStore};
 use shale_types::{Result, ShaleError};
-use tokio_postgres::{types::Type, NoTls, Row};
+use std::sync::Arc;
+use tokio_postgres::{types::Type, Client, NoTls, Row};
+use tokio_postgres_rustls::MakeRustlsConnect;
+
+pub async fn connect_postgres(dsn: &str) -> Result<Client> {
+    if !should_use_tls(dsn) {
+        let (client, connection) = tokio_postgres::connect(dsn, NoTls)
+            .await
+            .map_err(|e| ShaleError::Connector(format!("postgres connect: {e}")))?;
+        tokio::spawn(async move {
+            let _ = connection.await;
+        });
+        return Ok(client);
+    }
+
+    let mut roots = RootCertStore::empty();
+    roots.extend(webpki_roots::TLS_SERVER_ROOTS.iter().cloned());
+    #[allow(deprecated)]
+    let provider = Arc::new(rustls::crypto::ring::default_provider());
+    let cfg = ClientConfig::builder_with_provider(provider)
+        .with_safe_default_protocol_versions()
+        .map_err(|e| ShaleError::Connector(format!("postgres tls config: {e}")))?
+        .with_root_certificates(roots)
+        .with_no_client_auth();
+    let connector = MakeRustlsConnect::new(cfg);
+
+    let (client, connection) = tokio_postgres::connect(dsn, connector)
+        .await
+        .map_err(|e| ShaleError::Connector(format!("postgres tls connect: {e}")))?;
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+    Ok(client)
+}
+
+fn should_use_tls(dsn: &str) -> bool {
+    let lower = dsn.to_ascii_lowercase();
+    if lower.contains("sslmode=disable") {
+        return false;
+    }
+    if lower.contains("sslmode=require")
+        || lower.contains("sslmode=verify-ca")
+        || lower.contains("sslmode=verify-full")
+    {
+        return true;
+    }
+    let after_scheme = lower.split_once("://").map(|(_, rest)| rest).unwrap_or(&lower);
+    let host_port = after_scheme.rsplit_once('@').map(|(_, h)| h).unwrap_or(after_scheme);
+    let host = host_port.split([':', '/', '?']).next().unwrap_or("");
+    !matches!(host, "localhost" | "127.0.0.1" | "::1" | "")
+}
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PgColType {
@@ -60,13 +111,7 @@ pub fn parse_pg_uri(uri: &str) -> Result<PgQuerySpec> {
 
 pub async fn read_postgres_async(source: &SourceFile) -> Result<Vec<RawSheet>> {
     let spec = parse_pg_uri(&source.path.to_string_lossy())?;
-    let (client, connection) = tokio_postgres::connect(&spec.conn_str, NoTls)
-        .await
-        .map_err(|e| ShaleError::Connector(format!("postgres connect: {e}")))?;
-
-    tokio::spawn(async move {
-        let _ = connection.await;
-    });
+    let client = connect_postgres(&spec.conn_str).await?;
 
     let pg_rows = client
         .query(&spec.sql, &[])
@@ -170,12 +215,7 @@ pub async fn write_postgres_csv(
     let create_sql = build_create_table_sql(table, columns)?;
     let copy_sql = build_copy_in_sql(table, columns)?;
 
-    let (client, connection) = tokio_postgres::connect(conn_str, NoTls)
-        .await
-        .map_err(|e| ShaleError::Connector(format!("postgres connect: {e}")))?;
-    tokio::spawn(async move {
-        let _ = connection.await;
-    });
+    let client = connect_postgres(conn_str).await?;
 
     let mut prep = format!("BEGIN; {create_sql};");
     if mode == PgWriteMode::Replace {
@@ -209,4 +249,17 @@ pub async fn write_postgres_csv(
         .map_err(|e| ShaleError::Connector(format!("postgres commit: {e}")))?;
 
     Ok(rows as usize)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::should_use_tls;
+
+    #[test]
+    fn postgres_tls_detection() {
+        assert!(should_use_tls("postgresql://postgres.ref:pw@aws-0-us-east-1.pooler.supabase.com:5432/postgres"));
+        assert!(should_use_tls("postgres://u:p@localhost:5432/db?sslmode=require"));
+        assert!(!should_use_tls("postgres://u:p@localhost:5432/db"));
+        assert!(!should_use_tls("postgres://u:p@db.internal:5432/db?sslmode=disable"));
+    }
 }

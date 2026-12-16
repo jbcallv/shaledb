@@ -3,9 +3,10 @@ use crate::models::{
     Source, SyncSummary, User, Workspace,
 };
 use chrono::Utc;
+use shale_connectors::connect_postgres;
 use shale_types::{Result, ShaleError};
 use tokio::sync::Mutex;
-use tokio_postgres::{Client, NoTls};
+use tokio_postgres::Client;
 
 const MIGRATIONS: &str = r#"
 CREATE TABLE IF NOT EXISTS users (
@@ -154,12 +155,9 @@ impl PgStore {
             None => true,
         };
         if need_conn {
-            let (c, conn) = tokio_postgres::connect(&self.dsn, NoTls)
+            let c = connect_postgres(&self.dsn)
                 .await
                 .map_err(|e| ShaleError::Engine(format!("control-plane pg connect: {e}")))?;
-            tokio::spawn(async move {
-                let _ = conn.await;
-            });
             *guard = Some(c);
         }
         Ok(guard)

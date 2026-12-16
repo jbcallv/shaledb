@@ -25,6 +25,8 @@ pub struct CloudConfig {
     pub stripe_cloud_price_id: Option<String>,
     pub resend_api_key: Option<String>,
     pub email_from: String,
+    pub supabase_url: Option<String>,
+    pub supabase_anon_key: Option<String>,
 }
 
 impl CloudConfig {
@@ -59,7 +61,13 @@ impl CloudConfig {
             stripe_cloud_price_id: env_opt("STRIPE_CLOUD_PRICE_ID"),
             resend_api_key: env_opt("RESEND_API_KEY"),
             email_from: env_or("EMAIL_FROM", "ShaleDB <login@shaledb.com>"),
+            supabase_url: env_opt("SUPABASE_URL"),
+            supabase_anon_key: env_opt("SUPABASE_ANON_KEY"),
         }
+    }
+
+    pub fn has_supabase_auth(&self) -> bool {
+        self.supabase_url.is_some() && self.supabase_anon_key.is_some()
     }
 
     pub fn is_https(&self) -> bool {

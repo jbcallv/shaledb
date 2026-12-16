@@ -3,7 +3,7 @@
   "displayName": "ShaleQL (.shql)",
   "description": "Syntax highlighting for ShaleDB (.shql) queries — zero-ETL queries, strict proofs, and Postgres/Parquet syncs",
   "version": "0.1.0",
-  "publisher": "shaledb",
+  "publisher": "JosephCall",
   "license": "Apache-2.0",
   "icon": "icon.png",
   "homepage": "https://shaledb.com",

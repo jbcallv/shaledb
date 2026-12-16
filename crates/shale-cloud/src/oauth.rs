@@ -552,6 +552,12 @@ pub async fn browse_connection(
     conn_id: &str,
     parent: Option<&str>,
 ) -> Result<Vec<BrowseItem>> {
+    if conn_id == "local" && cfg.local_mode {
+        let root = parent.filter(|s| !s.trim().is_empty()).unwrap_or(".").to_string();
+        return tokio::task::spawn_blocking(move || browse_local_fs(&root))
+            .await
+            .map_err(|e| ShaleError::Engine(e.to_string()))?;
+    }
     let conn = store
         .get_connection(ws_id, conn_id)
         .await?
@@ -695,6 +701,26 @@ fn browse_gcs(token: &str, parent: Option<&str>) -> Result<Vec<BrowseItem>> {
 
 fn gcs_project_hint() -> Option<String> {
     std::env::var("GCS_PROJECT_ID").ok().filter(|s| !s.trim().is_empty())
+}
+
+fn browse_local_fs(root: &str) -> Result<Vec<BrowseItem>> {
+    let base = std::fs::canonicalize(root).unwrap_or_else(|_| std::path::PathBuf::from(root));
+    let mut dirs = Vec::new();
+    for entry in std::fs::read_dir(&base)? {
+        let Ok(ent) = entry else { continue };
+        let path = ent.path();
+        if !path.is_dir() {
+            continue;
+        }
+        let name = ent.file_name().to_string_lossy().to_string();
+        if name.starts_with('.') || name == "target" || name == "node_modules" {
+            continue;
+        }
+        let s = path.to_string_lossy().to_string();
+        dirs.push(BrowseItem { id: s.clone(), name, uri: s, has_children: true });
+    }
+    dirs.sort_by(|a, b| a.name.cmp(&b.name));
+    Ok(dirs)
 }
 
 fn build_url(base: &str, params: &[(&str, &str)]) -> Result<String> {

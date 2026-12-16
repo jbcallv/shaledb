@@ -7,7 +7,7 @@ import { mock } from './mock';
 export const MOCK = (env.PUBLIC_MOCK ?? '1') !== '0';
 
 // ---------- Types (mirror BACKEND.md) ----------
-export type Provider = 'gdrive' | 'dropbox' | 's3' | 'gcs';
+export type Provider = 'gdrive' | 'dropbox' | 's3' | 'gcs' | 'local';
 export type Plan = 'none' | 'cloud' | 'enterprise';
 export type Status = 'ok' | 'warning' | 'error';
 
@@ -210,5 +210,6 @@ export const providerName: Record<Provider, string> = {
   gdrive: 'Google Drive',
   dropbox: 'Dropbox',
   s3: 'Amazon S3',
-  gcs: 'Google Cloud Storage'
+  gcs: 'Google Cloud Storage',
+  local: 'Local Disk'
 };

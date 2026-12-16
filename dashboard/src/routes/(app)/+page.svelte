@@ -96,6 +96,7 @@
     return String(v);
   };
   const checks = $derived(result?.verifications.reduce((n, v) => n + v.checks_passed, 0) ?? 0);
+  const hasInto = $derived(/\bINTO\s+(postgres|pg|parquet|csv)\s*\(/i.test(text));
 
   function exportCsv() {
     if (!result) return;
@@ -194,7 +195,12 @@
           </div>
           <div class="bar-r">
             <button class="btn btn-ghost btn-sm" onclick={exportCsv}>Export CSV</button>
-            <button class="btn btn-ghost btn-sm" onclick={openDest}>Send to Postgres</button>
+            <button
+              class="btn btn-ghost btn-sm"
+              disabled={hasInto}
+              title={hasInto ? 'Remove the INTO clause before attaching a scheduled Postgres destination' : ''}
+              onclick={openDest}
+            >Send to Postgres</button>
           </div>
         </div>
         <div class="table-wrap">

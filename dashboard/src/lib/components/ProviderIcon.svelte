@@ -5,7 +5,8 @@
     gdrive: ['DR', '#1F9D55'],
     dropbox: ['DB', '#3B82F6'],
     s3: ['S3', '#C9971F'],
-    gcs: ['GS', '#7C8591']
+    gcs: ['GS', '#7C8591'],
+    local: ['FS', '#6366F1']
   };
 </script>
 

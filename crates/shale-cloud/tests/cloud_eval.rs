@@ -133,6 +133,19 @@ async fn local_mode_router_roundtrip() {
     assert_eq!(st, 200);
     assert_eq!(sum["source_count"], 1);
 
+    let sub = dir.path().join("invoices");
+    std::fs::create_dir_all(&sub).unwrap();
+    let (st, items) = dispatch_test(
+        &state,
+        "GET",
+        &format!("/api/connections/local/browse?parent={}", dir.path().to_string_lossy()),
+        None,
+        b"",
+    )
+    .await;
+    assert_eq!(st, 200);
+    assert_eq!(items.as_array().unwrap()[0]["name"], "invoices");
+
     let (st, _) = dispatch_test(&state, "DELETE", &format!("/api/sources/{src_id}"), None, b"").await;
     assert_eq!(st, 204);
 }
@@ -179,12 +192,29 @@ async fn hosted_mode_enforces_auth_and_plan_gate() {
     let (st, _) = dispatch_test(&state, "GET", "/api/sources", Some(&cookie), b"").await;
     assert_eq!(st, 402);
 
-    // Activate plan directly and verify /sources opens
-    state
-        .store
-        .update_workspace_billing("w1", "cloud", Some("sub_123"), None, false)
-        .await
-        .unwrap();
+    // Stripe webhook with real HMAC signature flips plan from "none" to "cloud"
+    let webhook_body = serde_json::to_vec(&json!({
+        "type": "checkout.session.completed",
+        "data": { "object": { "customer": "cus_123", "subscription": "sub_123", "client_reference_id": "w1" } }
+    }))
+    .unwrap();
+    let ts = chrono::Utc::now().timestamp();
+    let msg = format!("{ts}.{}", String::from_utf8_lossy(&webhook_body));
+    let key = hmac::Key::new(hmac::HMAC_SHA256, b"whsec_test");
+    let tag = hmac::sign(&key, msg.as_bytes());
+    let sig_hex: String = tag.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    let sig_hdr = format!("t={ts},v1={sig_hex}");
+    state.store.set_workspace_stripe_customer("w1", "cus_123").await.unwrap();
+    shale_cloud::billing::handle_stripe_webhook(
+        &state.cfg,
+        &state.store,
+        &state.billing_cache,
+        &sig_hdr,
+        &webhook_body,
+    )
+    .await
+    .unwrap();
+
     let (st, _) = dispatch_test(&state, "GET", "/api/sources", Some(&cookie), b"").await;
     assert_eq!(st, 200);
 }

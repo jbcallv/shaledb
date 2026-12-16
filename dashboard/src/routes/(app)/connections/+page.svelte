@@ -2,14 +2,18 @@
   import { onMount } from 'svelte';
   import PageHeader from '$lib/components/PageHeader.svelte';
   import ProviderIcon from '$lib/components/ProviderIcon.svelte';
+  import { session } from '$lib/session.svelte';
   import { api, ago, redirectTo, providerName, type BrowseItem, type Connection, type Provider, type S3Setup, type Source } from '$lib/api';
 
-  const providers: { id: Provider; blurb: string }[] = [
+  const cloudProviders: { id: Provider; blurb: string }[] = [
     { id: 'gdrive', blurb: 'Folders in My Drive or shared drives' },
     { id: 'dropbox', blurb: 'Any folder in your Dropbox' },
     { id: 's3', blurb: 'A bucket or prefix, via a read-only IAM role' },
     { id: 'gcs', blurb: 'A bucket or prefix, read-only' }
   ];
+  const isLocal = $derived(session.me?.workspace.id === 'w_local');
+  const providers = $derived(isLocal ? [{ id: 'local' as Provider, blurb: 'Folders or globs on this machine' }, ...cloudProviders] : cloudProviders);
+  const localConn: Connection = { id: 'local', provider: 'local', status: 'connected', account_label: 'Local machine', created_at: '' };
 
   let connections = $state<Connection[]>([]);
   let sources = $state<Source[]>([]);
@@ -25,6 +29,7 @@
   let schedule = $state<Source['schedule']>('hourly');
   let adding = $state(false);
   let pickError = $state('');
+  let manualInput = $state('');
 
   // S3 wizard
   let s3Dialog: HTMLDialogElement | undefined = $state();
@@ -41,8 +46,25 @@
   }
   onMount(refresh);
 
-  const connFor = (p: Provider) => connections.find((c) => c.provider === p);
+  const connFor = (p: Provider) => (p === 'local' ? localConn : connections.find((c) => c.provider === p));
   const countFor = (c: Connection) => sources.filter((s) => s.connection_id === c.id).length;
+
+  async function openManualTarget(e: SubmitEvent) {
+    e.preventDefault();
+    if (!picking) return;
+    const raw = manualInput.trim();
+    if (!raw) return;
+    if (picking.provider === 'gcs') {
+      const bucket = raw.replace(/^gs:\/\//, '').replace(/\/+$/, '');
+      const item: BrowseItem = { id: bucket, name: bucket, uri: `gs://${bucket}/`, has_children: true };
+      choose(item);
+      await openFolder(item);
+    } else if (picking.provider === 'local') {
+      const name = raw.split('/').filter(Boolean).pop() ?? raw;
+      choose({ id: raw, name, uri: raw, has_children: false });
+    }
+    manualInput = '';
+  }
 
   async function connect(p: Provider) {
     if (p === 's3') {
@@ -65,8 +87,14 @@
     picking = c;
     chosen = null;
     pickError = '';
+    manualInput = '';
     crumbs = [{ id: undefined, name: c.account_label }];
-    items = await api.browse(c.id);
+    try {
+      items = await api.browse(c.id);
+    } catch (e) {
+      items = [];
+      pickError = (e as Error).message;
+    }
   }
   async function openFolder(it: BrowseItem) {
     crumbs = [...crumbs, { id: it.id, name: it.name }];
@@ -136,7 +164,9 @@
           <div class="acts">
             {#if c && c.status === 'connected'}
               <button class="btn btn-ghost btn-sm" onclick={() => openPicker(c)}>{p.id === 's3' || p.id === 'gcs' ? 'Add prefix' : 'Add folder'}</button>
-              <button class="btn btn-ghost btn-sm subtle" onclick={() => disconnect(c)}>Disconnect</button>
+              {#if p.id !== 'local'}
+                <button class="btn btn-ghost btn-sm subtle" onclick={() => disconnect(c)}>Disconnect</button>
+              {/if}
             {:else}
               <button class="btn btn-sm" onclick={() => connect(p.id)}>{c ? 'Reconnect' : 'Connect'}</button>
             {/if}
@@ -190,6 +220,16 @@
           <p class="empty">This folder is empty.</p>
         {/each}
       </div>
+      {#if picking.provider === 'local' || (picking.provider === 'gcs' && items.length === 0 && crumbs.length === 1)}
+        <form class="manual" onsubmit={openManualTarget}>
+          <input
+            class="input mono"
+            placeholder={picking.provider === 'local' ? './test_data or /path/*.xlsx' : 'my-gcs-bucket'}
+            bind:value={manualInput}
+          />
+          <button class="btn btn-ghost btn-sm" type="submit">{picking.provider === 'local' ? 'Select' : 'Open'}</button>
+        </form>
+      {/if}
       {#if chosen}
         <div class="use"><span class="dim small">Use in queries as</span><code class="mono">source("{chosen.uri}")</code></div>
         <label class="field">Name<input class="input" bind:value={srcName} /></label>
@@ -265,6 +305,8 @@
   .check { display: flex; align-items: center; gap: 10px; font-size: 14px; color: var(--body); }
   .check input { width: 18px; height: 18px; accent-color: var(--accent); }
   .add { margin-top: auto; }
+  .manual { display: flex; gap: 8px; }
+  .manual input { flex: 1; min-width: 0; font-size: 12px; }
   .dlg { width: min(620px, calc(100vw - 32px)); padding: 0; color: var(--text); }
   .dlg::backdrop { background: rgba(0, 0, 0, 0.6); }
   .dlg form { padding: 24px; display: flex; flex-direction: column; gap: 14px; max-height: 85vh; overflow-y: auto; }

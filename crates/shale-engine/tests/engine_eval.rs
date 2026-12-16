@@ -273,3 +273,82 @@ async fn multimodal_join_across_xlsx_and_pdf() {
     assert!(matched_line.value(0).contains("Northwind Logistics"));
     assert!((total.value(0) - 12000.0).abs() < 1e-6);
 }
+
+#[tokio::test]
+async fn into_parquet_values_sync_and_strict_abort() {
+    let dir = tempdir().unwrap();
+    let xlsx = dir.path().join("inv.xlsx");
+    write_cursed_xlsx(
+        &xlsx,
+        &[("Northwind", 400.0, "Consulting"), ("Acme", 600.0, "Freight")],
+    );
+
+    let engine = ShaleEngine::new(dir.path().join("cache")).unwrap();
+    let out_pq = dir.path().join("out/invoices.parquet");
+    let pq_query = format!(
+        r#"
+        FROM source("{}")
+        EXTRACT {{ vendor: STRING, notes: STRING, amount_due: CURRENCY }}
+        INTO parquet("{}", mode = "sync")
+        VALUES (vendor, amount_due)
+        "#,
+        xlsx.display(),
+        out_pq.display()
+    );
+
+    let first = engine.execute(&pq_query).await.unwrap();
+    assert_eq!(first.stats.rows_written, 2);
+    assert!(!first.stats.sink_skipped);
+    assert_eq!(first.batches[0].num_columns(), 2);
+    assert_eq!(first.batches[0].schema().field(0).name(), "vendor");
+    assert_eq!(first.batches[0].schema().field(1).name(), "amount_due");
+    assert!(out_pq.exists());
+
+    // Second run with unchanged upstream hash skips sink write.
+    let second = engine.execute(&pq_query).await.unwrap();
+    assert!(second.stats.sink_skipped);
+    assert_eq!(second.stats.rows_written, 0);
+
+    // CSV append writes header once and appends rows on second call.
+    let out_csv = dir.path().join("out/invoices.csv");
+    let csv_query = format!(
+        r#"
+        FROM source("{}")
+        EXTRACT {{ vendor: STRING, amount_due: CURRENCY }}
+        INTO csv("{}", mode = "append")
+        VALUES (vendor, amount_due)
+        "#,
+        xlsx.display(),
+        out_csv.display()
+    );
+    engine.execute(&csv_query).await.unwrap();
+    engine.execute(&csv_query).await.unwrap();
+    let csv_text = fs::read_to_string(&out_csv).unwrap();
+    assert_eq!(csv_text.lines().count(), 5);
+
+    // Corrupt sheet failing TotalCheck in MODE STRICT must NOT write target file.
+    let bad_xlsx = dir.path().join("bad.xlsx");
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet();
+    ws.write_string(0, 0, "Vendor").unwrap();
+    ws.write_string(0, 1, "Amount Due").unwrap();
+    ws.write_string(1, 0, "Northwind").unwrap();
+    ws.write_number(1, 1, 100.0).unwrap();
+    ws.write_string(2, 0, "TOTAL").unwrap();
+    ws.write_number(2, 1, 999.0).unwrap();
+    wb.save(&bad_xlsx).unwrap();
+
+    let bad_out = dir.path().join("out/should_not_exist.parquet");
+    let bad_query = format!(
+        r#"
+        FROM source("{}")
+        MODE STRICT
+        EXTRACT {{ vendor: STRING, amount_due: CURRENCY }}
+        INTO parquet("{}")
+        "#,
+        bad_xlsx.display(),
+        bad_out.display()
+    );
+    assert!(engine.execute(&bad_query).await.is_err());
+    assert!(!bad_out.exists());
+}

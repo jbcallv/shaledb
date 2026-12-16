@@ -126,6 +126,8 @@ async fn handle_conn(mut stream: TcpStream, engine: Arc<ShaleEngine>) -> Result<
                         "cache_hits": res.stats.cache_hits,
                         "template_hits": res.stats.template_hits,
                         "plans_synthesized": res.stats.plans_synthesized,
+                        "rows_written": res.stats.rows_written,
+                        "sink_skipped": res.stats.sink_skipped,
                         "elapsed_ms": res.stats.elapsed_ms
                     }
                 });

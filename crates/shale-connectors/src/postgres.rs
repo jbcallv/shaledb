@@ -1,7 +1,29 @@
 use crate::discover::SourceFile;
 use crate::sheet::{RawCell, RawSheet};
+use bytes::Bytes;
+use futures_util::{pin_mut, SinkExt};
 use shale_types::{Result, ShaleError};
 use tokio_postgres::{types::Type, NoTls, Row};
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PgColType {
+    Text,
+    BigInt,
+    Double,
+    Boolean,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PgColumn {
+    pub name: String,
+    pub kind: PgColType,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum PgWriteMode {
+    Replace,
+    Append,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PgQuerySpec {
@@ -90,4 +112,101 @@ fn map_pg_row(row: &Row) -> Vec<RawCell> {
 
 fn percent_decode(s: &str) -> String {
     s.replace("%20", " ").replace('+', " ")
+}
+
+pub fn quote_pg_ident(ident: &str) -> Result<String> {
+    if ident.is_empty() {
+        return Err(ShaleError::Connector("empty Postgres identifier".into()));
+    }
+    let mut parts = Vec::new();
+    for seg in ident.split('.') {
+        let valid = !seg.is_empty()
+            && (seg.as_bytes()[0].is_ascii_alphabetic() || seg.starts_with('_'))
+            && seg.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_');
+        if !valid {
+            return Err(ShaleError::Connector(format!("invalid Postgres identifier '{ident}'")));
+        }
+        parts.push(format!("\"{seg}\""));
+    }
+    Ok(parts.join("."))
+}
+
+pub fn build_create_table_sql(table: &str, columns: &[PgColumn]) -> Result<String> {
+    if columns.is_empty() {
+        return Err(ShaleError::Connector("cannot create Postgres table with zero columns".into()));
+    }
+    let tbl = quote_pg_ident(table)?;
+    let mut defs = Vec::with_capacity(columns.len());
+    for col in columns {
+        let cname = quote_pg_ident(&col.name)?;
+        let sql_ty = match col.kind {
+            PgColType::Text => "TEXT",
+            PgColType::BigInt => "BIGINT",
+            PgColType::Double => "DOUBLE PRECISION",
+            PgColType::Boolean => "BOOLEAN",
+        };
+        defs.push(format!("{cname} {sql_ty}"));
+    }
+    Ok(format!("CREATE TABLE IF NOT EXISTS {tbl} ({})", defs.join(", ")))
+}
+
+pub fn build_copy_in_sql(table: &str, columns: &[PgColumn]) -> Result<String> {
+    let tbl = quote_pg_ident(table)?;
+    let cols: Vec<String> = columns
+        .iter()
+        .map(|c| quote_pg_ident(&c.name))
+        .collect::<Result<_>>()?;
+    Ok(format!("COPY {tbl} ({}) FROM STDIN (FORMAT csv)", cols.join(", ")))
+}
+
+pub async fn write_postgres_csv(
+    conn_str: &str,
+    table: &str,
+    columns: &[PgColumn],
+    csv_chunks: Vec<Bytes>,
+    mode: PgWriteMode,
+) -> Result<usize> {
+    let tbl_sql = quote_pg_ident(table)?;
+    let create_sql = build_create_table_sql(table, columns)?;
+    let copy_sql = build_copy_in_sql(table, columns)?;
+
+    let (client, connection) = tokio_postgres::connect(conn_str, NoTls)
+        .await
+        .map_err(|e| ShaleError::Connector(format!("postgres connect: {e}")))?;
+    tokio::spawn(async move {
+        let _ = connection.await;
+    });
+
+    let mut prep = format!("BEGIN; {create_sql};");
+    if mode == PgWriteMode::Replace {
+        prep.push_str(&format!(" TRUNCATE TABLE {tbl_sql};"));
+    }
+    client
+        .batch_execute(&prep)
+        .await
+        .map_err(|e| ShaleError::Connector(format!("postgres prepare: {e}")))?;
+
+    let sink = client
+        .copy_in(&copy_sql)
+        .await
+        .map_err(|e| ShaleError::Connector(format!("postgres copy_in: {e}")))?;
+    pin_mut!(sink);
+    for chunk in csv_chunks {
+        if !chunk.is_empty() {
+            sink.send(chunk)
+                .await
+                .map_err(|e| ShaleError::Connector(format!("postgres copy stream: {e}")))?;
+        }
+    }
+    let rows = sink
+        .finish()
+        .await
+        .map_err(|e| ShaleError::Connector(format!("postgres copy finish: {e}")))?;
+
+    client
+        .batch_execute("COMMIT")
+        .await
+        .map_err(|e| ShaleError::Connector(format!("postgres commit: {e}")))?;
+
+    Ok(rows as usize)
 }

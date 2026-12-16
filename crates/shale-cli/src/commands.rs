@@ -12,10 +12,12 @@ pub async fn run_query(cache_dir: &Path, query: &str, format: OutputFormat) -> R
     let result = engine.execute(query).await?;
     println!("{}", render_batches(&result.batches, format)?);
     eprintln!(
-        "[shale] files={} hits={} synthesized={} elapsed={}ms",
+        "[shale] files={} hits={} synthesized={} written={} skipped={} elapsed={}ms",
         result.stats.files_scanned,
         result.stats.cache_hits,
         result.stats.plans_synthesized,
+        result.stats.rows_written,
+        result.stats.sink_skipped,
         result.stats.elapsed_ms
     );
     Ok(())

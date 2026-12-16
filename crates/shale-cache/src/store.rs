@@ -13,6 +13,7 @@ use std::path::{Path, PathBuf};
 
 const FILE_INDEX: TableDefinition<&str, &[u8]> = TableDefinition::new("file_index_bin");
 const PLANS: TableDefinition<&str, &str> = TableDefinition::new("plans");
+const SINKS: TableDefinition<&str, &str> = TableDefinition::new("sinks");
 const ENGINE_CACHE_VERSION: &str = "v0.4.0";
 
 #[derive(Debug, Clone)]
@@ -90,6 +91,7 @@ impl ShaleCache {
                 {
                     let _ = write_txn.open_table(FILE_INDEX).map_err(|e| ShaleError::Cache(e.to_string()))?;
                     let _ = write_txn.open_table(PLANS).map_err(|e| ShaleError::Cache(e.to_string()))?;
+                    let _ = write_txn.open_table(SINKS).map_err(|e| ShaleError::Cache(e.to_string()))?;
                 }
                 write_txn.commit().map_err(|e| ShaleError::Cache(e.to_string()))?;
                 Some(db)
@@ -178,6 +180,27 @@ impl ShaleCache {
         {
             let mut table = write_txn.open_table(PLANS).map_err(|e| ShaleError::Cache(e.to_string()))?;
             table.insert(key, json.as_str()).map_err(|e| ShaleError::Cache(e.to_string()))?;
+        }
+        write_txn.commit().map_err(|e| ShaleError::Cache(e.to_string()))?;
+        Ok(())
+    }
+
+    pub fn get_sink_state(&self, sink_key: &str) -> Result<Option<String>> {
+        let Some(db) = &self.db else { return Ok(None) };
+        let read_txn = db.begin_read().map_err(|e| ShaleError::Cache(e.to_string()))?;
+        let table = read_txn.open_table(SINKS).map_err(|e| ShaleError::Cache(e.to_string()))?;
+        let Some(guard) = table.get(sink_key).map_err(|e| ShaleError::Cache(e.to_string()))? else {
+            return Ok(None);
+        };
+        Ok(Some(guard.value().to_string()))
+    }
+
+    pub fn put_sink_state(&self, sink_key: &str, sig: &str) -> Result<()> {
+        let Some(db) = &self.db else { return Ok(()) };
+        let write_txn = db.begin_write().map_err(|e| ShaleError::Cache(e.to_string()))?;
+        {
+            let mut table = write_txn.open_table(SINKS).map_err(|e| ShaleError::Cache(e.to_string()))?;
+            table.insert(sink_key, sig).map_err(|e| ShaleError::Cache(e.to_string()))?;
         }
         write_txn.commit().map_err(|e| ShaleError::Cache(e.to_string()))?;
         Ok(())

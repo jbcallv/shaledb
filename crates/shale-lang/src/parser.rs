@@ -1,9 +1,13 @@
-use crate::ast::{AggExpr, AggFunc, CteDef, JoinClause, OrderBy, QueryAst, SortDir, SourceRef, SourceTarget};
+use crate::ast::{
+    AggExpr, AggFunc, CteDef, IntoSink, JoinClause, OrderBy, QueryAst, SinkKind, SinkMode, SortDir,
+    SourceRef, SourceTarget,
+};
 use crate::lexer::{tokenize, Token, TokenKind};
 use shale_types::{ColumnSpec, DataType, ExecutionMode, Result, Schema, ShaleError};
 
 const CLAUSE_KEYWORDS: &[&str] = &[
-    "FROM", "JOIN", "MODE", "WHERE", "EXTRACT", "AGGREGATE", "BY", "HAVING", "ORDER", "LIMIT", "WITH",
+    "FROM", "JOIN", "MODE", "WHERE", "EXTRACT", "AGGREGATE", "BY", "HAVING", "ORDER", "LIMIT",
+    "WITH", "INTO",
 ];
 
 pub fn parse_query(input: &str) -> Result<QueryAst> {
@@ -37,13 +41,19 @@ impl Parser {
         while self.eat_kw("JOIN") {
             let j_src = self.parse_source_ref()?;
             self.expect_kw("ON")?;
-            let on_expr = self.collect_expr_until(&["JOIN", "MODE", "WHERE", "EXTRACT", "AGGREGATE", "ORDER", "LIMIT", "WITH"], true)?;
+            let on_expr = self.collect_expr_until(
+                &["JOIN", "MODE", "WHERE", "EXTRACT", "AGGREGATE", "ORDER", "LIMIT", "WITH", "INTO"],
+                true,
+            )?;
             joins.push(JoinClause { source: j_src, on_expr });
         }
 
         let mode = if self.eat_kw("MODE") { self.parse_mode()? } else { ExecutionMode::Strict };
         let where_clause = if self.eat_kw("WHERE") {
-            Some(self.collect_expr_until(&["EXTRACT", "AGGREGATE", "ORDER", "LIMIT", "WITH"], true)?)
+            Some(self.collect_expr_until(
+                &["EXTRACT", "AGGREGATE", "ORDER", "LIMIT", "WITH", "INTO"],
+                true,
+            )?)
         } else {
             None
         };
@@ -63,7 +73,7 @@ impl Parser {
         };
 
         let having = if self.eat_kw("HAVING") {
-            Some(self.collect_expr_until(&["ORDER", "LIMIT", "WITH"], true)?)
+            Some(self.collect_expr_until(&["ORDER", "LIMIT", "WITH", "INTO"], true)?)
         } else {
             None
         };
@@ -84,6 +94,12 @@ impl Parser {
             false
         };
 
+        let into_sink = if self.eat_kw("INTO") {
+            Some(self.parse_into_sink()?)
+        } else {
+            None
+        };
+
         Ok(QueryAst {
             ctes,
             source,
@@ -97,6 +113,7 @@ impl Parser {
             order_by,
             limit,
             with_provenance,
+            into_sink,
         })
     }
 
@@ -227,6 +244,55 @@ impl Parser {
         Ok(items)
     }
 
+    fn parse_into_sink(&mut self) -> Result<IntoSink> {
+        let kind_raw = self.expect_ident()?;
+        let kind = match kind_raw.to_ascii_lowercase().as_str() {
+            "postgres" | "pg" => SinkKind::Postgres,
+            "parquet" => SinkKind::Parquet,
+            "csv" => SinkKind::Csv,
+            _ => return Err(self.err_here(&format!("unknown INTO sink '{kind_raw}'"))),
+        };
+        self.expect_sym('(')?;
+        let target = self.expect_str()?;
+        let mut table = None;
+        let mut mode = SinkMode::Replace;
+
+        while self.eat_sym(',') {
+            let key = self.expect_any_ident()?;
+            self.expect_sym('=')?;
+            let val = self.expect_str()?;
+            match key.to_ascii_lowercase().as_str() {
+                "table" => table = Some(val),
+                "mode" => mode = parse_sink_mode(&val)?,
+                _ => return Err(self.err_here(&format!("unknown INTO parameter '{key}'"))),
+            }
+        }
+        self.expect_sym(')')?;
+
+        if kind == SinkKind::Postgres && table.is_none() {
+            return Err(self.err_here("INTO postgres(...) requires table = \"...\""));
+        }
+
+        let mut values = Vec::new();
+        if self.eat_kw("VALUES") {
+            self.expect_sym('(')?;
+            while !self.peek_sym(')') {
+                let col = self.expect_qualified_ident()?;
+                let short = col.rsplit('.').next().unwrap_or(&col).to_string();
+                values.push(short);
+                if !self.eat_sym(',') {
+                    break;
+                }
+            }
+            self.expect_sym(')')?;
+            if values.is_empty() {
+                return Err(self.err_here("VALUES (...) cannot be empty"));
+            }
+        }
+
+        Ok(IntoSink { kind, target, table, mode, values })
+    }
+
     fn collect_expr_until(&mut self, stop_kws: &[&str], stop_on_rparen: bool) -> Result<String> {
         let mut parts = Vec::new();
         let mut depth = 0usize;
@@ -306,6 +372,14 @@ impl Parser {
         }
     }
 
+    fn expect_any_ident(&mut self) -> Result<String> {
+        let tok = self.next().ok_or_else(|| self.err_here("expected identifier"))?;
+        match tok.kind {
+            TokenKind::Ident(s) => Ok(s),
+            _ => Err(ShaleError::Syntax { pos: tok.pos, msg: "expected identifier".into() }),
+        }
+    }
+
     fn expect_str(&mut self) -> Result<String> {
         let tok = self.next().ok_or_else(|| self.err_here("expected string"))?;
         match tok.kind {
@@ -346,6 +420,18 @@ impl Parser {
     fn err_here(&self, msg: &str) -> ShaleError {
         let pos = self.peek().map_or(0, |t| t.pos);
         ShaleError::Syntax { pos, msg: msg.into() }
+    }
+}
+
+fn parse_sink_mode(val: &str) -> Result<SinkMode> {
+    match val.to_ascii_lowercase().as_str() {
+        "replace" => Ok(SinkMode::Replace),
+        "append" => Ok(SinkMode::Append),
+        "sync" => Ok(SinkMode::Sync),
+        _ => Err(ShaleError::Syntax {
+            pos: 0,
+            msg: format!("unknown INTO mode '{val}', expected replace, append, or sync"),
+        }),
     }
 }
 

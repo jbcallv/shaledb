@@ -52,6 +52,29 @@ pub struct OrderBy {
     pub dir: SortDir,
 }
 
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SinkKind {
+    Postgres,
+    Parquet,
+    Csv,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SinkMode {
+    Replace,
+    Append,
+    Sync,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct IntoSink {
+    pub kind: SinkKind,
+    pub target: String,
+    pub table: Option<String>,
+    pub mode: SinkMode,
+    pub values: Vec<String>,
+}
+
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QueryAst {
     pub ctes: Vec<CteDef>,
@@ -66,4 +89,5 @@ pub struct QueryAst {
     pub order_by: Vec<OrderBy>,
     pub limit: Option<usize>,
     pub with_provenance: bool,
+    pub into_sink: Option<IntoSink>,
 }

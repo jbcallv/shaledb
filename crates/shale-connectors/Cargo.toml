@@ -6,8 +6,10 @@ edition.workspace = true
 [dependencies]
 base64.workspace = true
 blake3.workspace = true
+bytes.workspace = true
 calamine.workspace = true
 csv.workspace = true
+futures-util.workspace = true
 glob.workspace = true
 image.workspace = true
 lopdf.workspace = true

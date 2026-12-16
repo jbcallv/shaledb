@@ -1,4 +1,5 @@
 use crate::semantic::filter_batches_semantically;
+use crate::sink::{execute_sink, project_batches};
 use crate::udf::build_udfs;
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::datasource::MemTable;
@@ -27,6 +28,8 @@ pub struct ExecutionStats {
     pub cache_hits: usize,
     pub template_hits: usize,
     pub plans_synthesized: usize,
+    pub rows_written: usize,
+    pub sink_skipped: bool,
     pub elapsed_ms: u128,
 }
 
@@ -87,7 +90,18 @@ impl ShaleEngine {
         }
 
         let df = self.execute_plan_df(&ctx, &plan, auth, &mut stats, &mut verifications).await?;
-        let batches = df.collect().await.map_err(|e| ShaleError::Engine(e.to_string()))?;
+        let schema = Arc::new(df.schema().as_arrow().clone());
+        let mut batches = df.collect().await.map_err(|e| ShaleError::Engine(e.to_string()))?;
+
+        if let Some(sink) = &plan.into_sink {
+            let (projected_schema, projected_batches) = project_batches(&schema, &batches, &sink.values)?;
+            let (rows_written, skipped) =
+                execute_sink(&self.cache, sink, &projected_schema, &projected_batches).await?;
+            batches = projected_batches;
+            stats.rows_written = rows_written;
+            stats.sink_skipped = skipped;
+        }
+
         stats.elapsed_ms = start.elapsed().as_millis();
 
         Ok(QueryResult { batches, verifications, stats })

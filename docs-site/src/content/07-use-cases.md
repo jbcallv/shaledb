@@ -85,3 +85,23 @@ JOIN approved ON FUZZY_MATCH(carriers.carrier, approved.vendor_name, 0.85)
 WHERE carriers.rate > approved.contract_cap
 EXTRACT { carrier: STRING, lane: STRING, rate: CURRENCY }
 ```
+
+## 5. Continuous Sync from Messy Folders to Postgres Tables
+
+Compile messy client spreadsheets into a clean PostgreSQL schema with `mode = "sync"`—extracting `notes` for filtering and `TotalCheck` verification while persisting only `(bill_to, start_date, end_date, amount, _provenance)`. Re-running after no files changed completes in milliseconds and skips writing:
+
+```sql
+FROM source("./client_drop/*.xlsx")
+MODE STRICT
+WHERE notes IS NOT NULL AND amount > 0
+EXTRACT {
+  bill_to: STRING,
+  start_date: DATE,
+  end_date: DATE,
+  notes: STRING?,
+  amount: CURRENCY
+}
+WITH PROVENANCE
+INTO postgres("postgres://app:secret@localhost:5432/prod", table = "client_invoices", mode = "sync")
+VALUES (bill_to, start_date, end_date, amount, _provenance);
+```

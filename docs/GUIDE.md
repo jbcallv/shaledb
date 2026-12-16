@@ -45,9 +45,11 @@ EXTRACT {
 [ORDER BY <col> [ASC | DESC], ...]
 [LIMIT <n>]
 [WITH PROVENANCE]
+[INTO <postgres|parquet|csv>("<uri_or_path>", [table = "<name>",] [mode = "replace|append|sync"]) [VALUES (<col1>, ...)]]
 ```
 
 * Append `?` to any type (e.g., `details: STRING?`) to allow nulls.
+* **`INTO ... [VALUES (...)]:`** Materialize verified results directly into PostgreSQL (`COPY ... FROM STDIN`), Parquet, or CSV. Use `VALUES (...)` to extract extra columns for `WHERE` or `TotalCheck` proofs while writing only the selected columns. `mode = "sync"` skips rewrites whenever the verified output signature matches `.shale_cache/catalog.redb`.
 * **Built-in DataFusion UDFs:**
   * `FUZZY_MATCH(a, b, threshold)` — boolean (`0.0..1.0` Jaro-Winkler on normalized strings)
   * `SIMILARITY(a, b)` — float (`0.0..1.0`)

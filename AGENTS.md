@@ -23,7 +23,8 @@ shale-cli (bin: `shale`: query | inspect | verify | serve | mcp)
 - `crates/shale-connectors/src/discover.rs`: `discover_entries` (stat metadata without reading file bytes), `discover_sources`, `SourceFormat::{Xlsx, Csv, Json, Pdf, Docx, Pptx, Text, Image, Postgres}`.
 - `crates/shale-connectors/src/pdf_spatial.rs`: `extract_spatial_tables` clusters `lopdf` `Tm`/`Td`/`Tj`/`TJ` spans by `(x, y)` into 2D `RawSheet` tables (`pdf_table_p{n}`).
 - `crates/shale-connectors/src/document.rs`: `read_pdf`, `read_docx` (paragraphs + `<w:tbl>`), `read_pptx` (slides), `read_text`, `read_image` (64-bit `compute_dhash` + `SHALE_OCR` dispatch).
-- `crates/shale-connectors/src/postgres.rs`: `parse_pg_uri`, `read_postgres_async` (`postgres://...?table=...` or `?query=...`).
+- `crates/shale-connectors/src/postgres.rs`: `parse_pg_uri`, `read_postgres_async` (`postgres://...?table=...` or `?query=...`), `write_postgres_csv` (`CREATE TABLE IF NOT EXISTS` + streaming `COPY ... FROM STDIN (FORMAT csv)`).
+- `crates/shale-engine/src/sink.rs`: `project_batches`, `execute_sink` (`INTO postgres(...) | parquet(...) | csv(...) [VALUES (...)]`, `SinkMode::{Replace, Append, Sync}` tracked in `redb` `SINKS` table).
 - `crates/shale-synthesizer/src/structural.rs`: `StructuralSynthesizer` implements `Synthesizer::synthesize(&RawSheet, &Schema) -> Result<ExtractionPlan>`. Maps table columns via normalized token score + sample type check, falls back to metadata anchors (inline `Key: Value`, adjacent right cell, vertical cell below, and date-range splitting), and records `TotalCheck` columns for end markers (`total`, `grand total`, `total:`, `billable hours`, `total hours`, `net total`).
 - `crates/shale-verifier/src/executor.rs`: `verify_and_extract(&RawSheet, &ExtractionPlan, ExecutionMode)` skips blank/subtotal rows, enforces `STRICT` type/nullability errors with `R{row}:C{col}`, verifies `TotalCheck` (`|computed - expected| <= 0.01`), and emits `Provenance`.
 - `crates/shale-cache/src/store.rs`: `ShaleCache` backed by `redb` (`catalog.redb`) + atomic Parquet compaction (`put_parquet_batches`).
@@ -46,6 +47,7 @@ shale-cli (bin: `shale`: query | inspect | verify | serve | mcp)
    - `.txt/.md/.log`: `line: INT, text: STRING`.
 5. **`WHERE` Splitting:** Clauses separated by ` AND ` are split into `SEMANTIC("...")` filters (evaluated before DataFusion aggregation) and SQL predicates (passed directly to DataFusion). Avoid `||` string concat in `WHERE`/`ON`; use `CONTAINS(...)`, `LOWER(...)`, `STRPOS(...)`, `FUZZY_MATCH(a, b, 0.85)`, `SIMILARITY(a, b)`, `HAMMING_DIST(a, b)`.
 6. **`AGGREGATE`:** `AGGREGATE SUM(col) AS alias, COUNT(*) AS alias BY col1, col2` (supports `SUM`, `COUNT`, `AVG`, `MIN`, `MAX`).
+7. **`INTO` Sinks:** Optional `INTO <postgres|parquet|csv>("<target>", [table = "<name>",] [mode = "replace|append|sync"]) [VALUES (col1, col2, ...)]`. `VALUES` projects & reorders columns right before sinking; `mode = "sync"` hashes the projected Arrow batches into `redb` and skips unchanged writes; `MODE STRICT` verification aborts BEFORE any sink file or table is touched.
 
 ## 4. Proven Query Recipes
 

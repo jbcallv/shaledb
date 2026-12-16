@@ -44,4 +44,19 @@ fn cli_verify_inspect_and_query_json() {
     let stdout = String::from_utf8_lossy(&q_out.stdout);
     assert!(stdout.contains("Acme"));
     assert!(stdout.contains("420.5"));
+
+    let out_csv = dir.path().join("export.csv");
+    let sink_q = format!(
+        "FROM source(\"{}\") EXTRACT {{ vendor: STRING, amount: CURRENCY }} INTO csv(\"{}\", mode = \"sync\") VALUES (vendor, amount)",
+        xlsx.display(),
+        out_csv.display()
+    );
+    let sink_out = Command::new(bin)
+        .args(["--cache-dir", cache.to_str().unwrap(), "query", &sink_q, "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(sink_out.status.success(), "{}", String::from_utf8_lossy(&sink_out.stderr));
+    let stderr = String::from_utf8_lossy(&sink_out.stderr);
+    assert!(stderr.contains("written=1 skipped=false"));
+    assert!(std::fs::read_to_string(&out_csv).unwrap().contains("Acme,420.5"));
 }

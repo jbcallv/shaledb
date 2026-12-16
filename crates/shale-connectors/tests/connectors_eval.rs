@@ -1,8 +1,9 @@
 use image::{ImageBuffer, Rgb};
 use rust_xlsxwriter::Workbook;
 use shale_connectors::{
-    discover_sources, is_remote_uri, parse_pg_uri, read_sheets, resolve_remote_entries, template_signature,
-    CloudAuth, SourceFormat,
+    build_copy_in_sql, build_create_table_sql, discover_sources, is_remote_uri, parse_pg_uri,
+    quote_pg_ident, read_sheets, resolve_remote_entries, template_signature, CloudAuth, PgColType,
+    PgColumn, SourceFormat,
 };
 use std::fs::{self, File};
 use std::io::Write;
@@ -173,4 +174,20 @@ fn reads_pptx_image_dhash_spatial_pdf_and_postgres_uri() {
     assert!(g_err.to_string().contains("SHALE_GDRIVE_TOKEN"));
     let d_err = resolve_remote_entries("dropbox:///finance", dir.path(), &CloudAuth::default()).unwrap_err();
     assert!(d_err.to_string().contains("SHALE_DROPBOX_TOKEN"));
+
+    // 5. Postgres DDL & COPY helpers + SQL-injection guard
+    assert_eq!(quote_pg_ident("public.invoices").unwrap(), r#""public"."invoices""#);
+    assert!(quote_pg_ident("bad; DROP TABLE x").is_err());
+    let cols = vec![
+        PgColumn { name: "bill_to".into(), kind: PgColType::Text },
+        PgColumn { name: "amount".into(), kind: PgColType::Double },
+        PgColumn { name: "hours".into(), kind: PgColType::BigInt },
+    ];
+    let ddl = build_create_table_sql("analytics.invoices", &cols).unwrap();
+    assert_eq!(
+        ddl,
+        r#"CREATE TABLE IF NOT EXISTS "analytics"."invoices" ("bill_to" TEXT, "amount" DOUBLE PRECISION, "hours" BIGINT)"#
+    );
+    let copy = build_copy_in_sql("invoices", &cols).unwrap();
+    assert_eq!(copy, r#"COPY "invoices" ("bill_to", "amount", "hours") FROM STDIN (FORMAT csv)"#);
 }

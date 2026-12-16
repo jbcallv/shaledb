@@ -78,3 +78,16 @@ FROM inv
 JOIN pg ON FUZZY_MATCH(inv.bill_to, pg.vendor_name, 0.85)
 AGGREGATE SUM(inv.amount) AS total_spend BY pg.vendor_name, pg.tier
 ```
+
+## Destination Sinks (`INTO postgres | parquet | csv`)
+
+ShaleDB can also act as a zero-boilerplate ingestion compiler, streaming verified rows straight into PostgreSQL via `COPY ... FROM STDIN (FORMAT csv)` inside a transaction (`CREATE TABLE IF NOT EXISTS`), or atomically writing Apache Parquet and CSV:
+
+```sql
+FROM source("./invoices/*.xlsx")
+MODE STRICT
+WHERE details IS NOT NULL
+EXTRACT { bill_to: STRING, end_date: DATE, details: STRING?, amount: CURRENCY }
+INTO postgres("postgres://user:pass@localhost:5432/analytics", table = "invoices", mode = "sync")
+VALUES (bill_to, end_date, amount);
+```

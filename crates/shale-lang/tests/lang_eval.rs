@@ -1,4 +1,4 @@
-use shale_lang::{parse_query, plan_query, AggFunc, SortDir};
+use shale_lang::{parse_query, plan_query, AggFunc, SinkKind, SinkMode, SortDir};
 use shale_types::{DataType, ExecutionMode};
 
 #[test]
@@ -73,4 +73,41 @@ fn parses_and_plans_multi_cte_join() {
     assert_eq!(plan.ctes.len(), 2);
     assert!(plan.sql_query.contains("inv.bill_to, ts.consultant_name"));
     assert!(plan.sql_query.contains("JOIN ts ON FUZZY_MATCH"));
+}
+
+#[test]
+fn parses_and_plans_into_postgres_and_parquet_with_values() {
+    let pg = r#"
+        FROM source("./invoices/*.xlsx")
+        EXTRACT { bill_to: STRING, details: STRING, amount: CURRENCY }
+        WITH PROVENANCE
+        INTO postgres("postgres://localhost:5432/app", table = "invoices", mode = "sync")
+        VALUES (bill_to, amount, _provenance);
+    "#;
+    let ast = parse_query(pg).expect("pg sink query");
+    let sink = ast.into_sink.as_ref().expect("into_sink");
+    assert_eq!(sink.kind, SinkKind::Postgres);
+    assert_eq!(sink.target, "postgres://localhost:5432/app");
+    assert_eq!(sink.table.as_deref(), Some("invoices"));
+    assert_eq!(sink.mode, SinkMode::Sync);
+    assert_eq!(sink.values, vec!["bill_to", "amount", "_provenance"]);
+
+    let plan = plan_query(&ast);
+    assert_eq!(plan.into_sink.as_ref(), Some(sink));
+
+    let pq = r#"
+        FROM source("./receipts/*.jpg")
+        EXTRACT { vendor: STRING, total: CURRENCY }
+        HAVING total > 10
+        INTO parquet("./out/receipts.parquet", mode = "append")
+    "#;
+    let ast2 = parse_query(pq).expect("parquet sink query");
+    let sink2 = ast2.into_sink.expect("into_sink");
+    assert_eq!(sink2.kind, SinkKind::Parquet);
+    assert_eq!(sink2.mode, SinkMode::Append);
+    assert!(sink2.values.is_empty());
+
+    assert!(parse_query(r#"FROM source("a.csv") EXTRACT { a: INT } INTO postgres("postgres://h/db")"#).is_err());
+    assert!(parse_query(r#"FROM source("a.csv") EXTRACT { a: INT } INTO csv("o.csv") VALUES ()"#).is_err());
+    assert!(parse_query(r#"FROM source("a.csv") EXTRACT { a: INT } INTO parquet("o.parquet", mode = "bad")"#).is_err());
 }

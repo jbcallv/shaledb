@@ -41,4 +41,10 @@ fn caches_plan_and_parquet_and_invalidates_on_hash_change() {
 
     let dkey_v2 = ShaleCache::data_key("hash_v2", &sheet.sheet_name, &schema.signature());
     assert!(cache.get_parquet(&dkey_v2).is_none());
+
+    assert_eq!(cache.get_sink_state("pg:invoices").unwrap(), None);
+    cache.put_sink_state("pg:invoices", "sig_v1").unwrap();
+    assert_eq!(cache.get_sink_state("pg:invoices").unwrap().as_deref(), Some("sig_v1"));
+    cache.put_sink_state("pg:invoices", "sig_v2").unwrap();
+    assert_eq!(cache.get_sink_state("pg:invoices").unwrap().as_deref(), Some("sig_v2"));
 }

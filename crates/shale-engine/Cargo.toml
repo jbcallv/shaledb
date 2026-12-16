@@ -5,6 +5,7 @@ edition.workspace = true
 
 [dependencies]
 blake3.workspace = true
+bytes.workspace = true
 datafusion.workspace = true
 rayon.workspace = true
 shale-cache = { path = "../shale-cache" }

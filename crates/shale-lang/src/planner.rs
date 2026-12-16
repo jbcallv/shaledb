@@ -1,4 +1,4 @@
-use crate::ast::{AggFunc, QueryAst, SortDir, SourceRef, SourceTarget};
+use crate::ast::{AggFunc, IntoSink, QueryAst, SortDir, SourceRef, SourceTarget};
 use shale_types::{ExecutionMode, Schema};
 use std::collections::HashMap;
 
@@ -14,6 +14,7 @@ pub struct QueryPlan {
     pub sql_where: Option<String>,
     pub sql_query: String,
     pub with_provenance: bool,
+    pub into_sink: Option<IntoSink>,
 }
 
 pub fn plan_query(ast: &QueryAst) -> QueryPlan {
@@ -58,6 +59,7 @@ fn plan_with_ctes(ast: &QueryAst, cte_schemas: &HashMap<String, Schema>) -> Quer
         sql_where,
         sql_query,
         with_provenance: ast.with_provenance,
+        into_sink: ast.into_sink.clone(),
     }
 }
 

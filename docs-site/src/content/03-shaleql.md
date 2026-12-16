@@ -27,6 +27,8 @@ EXTRACT {
 [ORDER BY <col> [ASC | DESC], ...]
 [LIMIT <n>]
 [WITH PROVENANCE]
+[INTO <postgres|parquet|csv>("<uri_or_path>", [table = "<name>",] [mode = "replace|append|sync"])
+  [VALUES (<col1>, <col2>, ...)]]
 ```
 
 ## Data Types
@@ -87,3 +89,31 @@ AGGREGATE SUM(inv.amount) AS billed, SUM(ts.weekly_total) AS hours
 | `SIMILARITY` | `(a: STRING, b: STRING) -> FLOAT` | Normalized Jaro-Winkler score (`0.0..1.0`) |
 | `HAMMING_DIST` | `(dhash_a: STRING, dhash_b: STRING) -> INT` | Bitwise distance between 64-bit hex `dHash`es |
 | `SEMANTIC` | `("natural language query")` | Evaluates token + char-trigram similarity across string columns |
+
+## Writing Sinks with `INTO` & `VALUES`
+
+Turn messy files directly into typed relational tables or columnar exports after all `WHERE` filters and `TotalCheck` proofs pass:
+
+```sql
+FROM source("./invoices/*.xlsx") AS inv
+MODE STRICT
+WHERE inv.details IS NOT NULL AND inv.amount > 0
+EXTRACT {
+  bill_to: STRING,
+  start_date: DATE,
+  end_date: DATE,
+  details: STRING?,
+  amount: CURRENCY
+}
+WITH PROVENANCE
+INTO postgres("postgres://user:pass@localhost:5432/analytics", table = "clean_invoices", mode = "sync")
+VALUES (bill_to, start_date, end_date, amount, _provenance);
+```
+
+* **`postgres`**, **`parquet`**, and **`csv`** sinks are supported natively.
+* **`table = "..."`**: Target relational table name (required for `postgres`; validated against SQL injection).
+* **`mode = "replace" | "append" | "sync"`**:
+  * `"replace"` (default): Atomically overwrites Parquet/CSV files or truncates and reloads the Postgres table inside a transaction.
+  * `"append"`: Appends verified rows to existing files or Postgres tables.
+  * `"sync"`: Computes a `blake3` Arrow IPC signature in `.shale_cache/catalog.redb` and skips redundant rewrites (`sink_skipped = true`) when upstream data has not changed.
+* **`VALUES (...)`**: Projects only the listed columns into the destination—letting you extract extra fields solely for filtering or `TotalCheck` math validation.

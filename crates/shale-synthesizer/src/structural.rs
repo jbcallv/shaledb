@@ -146,35 +146,59 @@ fn find_metadata_anchor(sheet: &RawSheet, header_row: usize, spec: &ColumnSpec) 
             }
             if let Some((key, val)) = trimmed.split_once(':') {
                 let score = header_score(key, &spec.name);
-                if score >= 60 {
-                    if !val.trim().is_empty() && parse_value(val.trim(), spec.dtype).is_some() {
-                        return Some((
-                            ColumnMap {
-                                source: ColumnSource::Metadata {
-                                    row: r,
-                                    col: c,
-                                    strip_prefix: Some(format!("{key}:")),
-                                },
-                                source_header: key.trim().to_string(),
-                                target_name: spec.name.clone(),
-                                dtype: spec.dtype,
-                                nullable: spec.nullable,
+                let v_trim = val.trim();
+                if score >= 60 && !v_trim.is_empty() && parse_value(v_trim, spec.dtype).is_some() {
+                    return Some((
+                        ColumnMap {
+                            source: ColumnSource::Metadata {
+                                row: r,
+                                col: c,
+                                strip_prefix: Some(format!("{key}:")),
+                                range_part: None,
                             },
-                            score,
-                        ));
-                    }
-                    if let Some(vc) = find_adjacent_value(row, c + 1, spec.dtype) {
-                        return Some((
-                            ColumnMap {
-                                source: ColumnSource::Metadata { row: r, col: vc, strip_prefix: None },
-                                source_header: key.trim().to_string(),
-                                target_name: spec.name.clone(),
-                                dtype: spec.dtype,
-                                nullable: spec.nullable,
+                            source_header: key.trim().to_string(),
+                            target_name: spec.name.clone(),
+                            dtype: spec.dtype,
+                            nullable: spec.nullable,
+                        },
+                        score,
+                    ));
+                }
+                if let Some((part, range_score)) = match_range_metadata(key, v_trim, spec) {
+                    return Some((
+                        ColumnMap {
+                            source: ColumnSource::Metadata {
+                                row: r,
+                                col: c,
+                                strip_prefix: Some(format!("{key}:")),
+                                range_part: Some(part),
                             },
-                            score,
-                        ));
-                    }
+                            source_header: key.trim().to_string(),
+                            target_name: spec.name.clone(),
+                            dtype: spec.dtype,
+                            nullable: spec.nullable,
+                        },
+                        range_score,
+                    ));
+                }
+                if score >= 60
+                    && let Some(vc) = find_adjacent_value(row, c + 1, spec.dtype)
+                {
+                    return Some((
+                        ColumnMap {
+                            source: ColumnSource::Metadata {
+                                row: r,
+                                col: vc,
+                                strip_prefix: None,
+                                range_part: None,
+                            },
+                            source_header: key.trim().to_string(),
+                            target_name: spec.name.clone(),
+                            dtype: spec.dtype,
+                            nullable: spec.nullable,
+                        },
+                        score,
+                    ));
                 }
             } else {
                 let score = header_score(trimmed, &spec.name);
@@ -183,7 +207,12 @@ fn find_metadata_anchor(sheet: &RawSheet, header_row: usize, spec: &ColumnSpec) 
                 {
                     return Some((
                         ColumnMap {
-                            source: ColumnSource::Metadata { row: r, col: vc, strip_prefix: None },
+                            source: ColumnSource::Metadata {
+                                row: r,
+                                col: vc,
+                                strip_prefix: None,
+                                range_part: None,
+                            },
                             source_header: trimmed.to_string(),
                             target_name: spec.name.clone(),
                             dtype: spec.dtype,
@@ -193,6 +222,32 @@ fn find_metadata_anchor(sheet: &RawSheet, header_row: usize, spec: &ColumnSpec) 
                     ));
                 }
             }
+        }
+    }
+    None
+}
+
+fn match_range_metadata(key: &str, val: &str, spec: &ColumnSpec) -> Option<(u8, i32)> {
+    let (left, right) = split_range_pair(val)?;
+    if parse_value(left, spec.dtype).is_none() || parse_value(right, spec.dtype).is_none() {
+        return None;
+    }
+    let name_lower = spec.name.to_ascii_lowercase();
+    let part = if name_lower.contains("start") || name_lower.contains("from") || name_lower.contains("begin") {
+        0
+    } else if name_lower.contains("end") || name_lower.contains("thru") || name_lower.contains("through") {
+        1
+    } else {
+        return None;
+    };
+    let key_score = header_score(key, &spec.name).max(55);
+    Some((part, key_score))
+}
+
+fn split_range_pair(val: &str) -> Option<(&str, &str)> {
+    for sep in [" - ", " – ", " — ", " to ", " .. "] {
+        if let Some((a, b)) = val.split_once(sep) {
+            return Some((a.trim(), b.trim()));
         }
     }
     None

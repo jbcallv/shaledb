@@ -158,3 +158,42 @@ async fn queries_cursed_timesheets_with_header_metadata_and_billable_hours_proof
     assert_eq!(weeks.value(1), "2026-12-18");
     assert!((hours.value(1) - 40.0).abs() < 1e-6);
 }
+
+#[tokio::test]
+async fn splits_invoice_date_range_into_start_and_end_dates() {
+    let dir = tempdir().unwrap();
+    let xlsx = dir.path().join("inv_range.xlsx");
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet();
+    ws.write_string(1, 1, "INVOICE #").unwrap();
+    ws.write_string(5, 1, "DATES: 11/23/2026 - 12/18/2026").unwrap();
+    ws.write_string(10, 1, "Details").unwrap();
+    ws.write_string(10, 2, "Rate").unwrap();
+    ws.write_string(10, 3, "Hours").unwrap();
+    ws.write_string(10, 4, "AMOUNT").unwrap();
+    ws.write_string(11, 1, "Consultation").unwrap();
+    ws.write_number(11, 2, 80.0).unwrap();
+    ws.write_number(11, 3, 150.0).unwrap();
+    ws.write_number(11, 4, 12000.0).unwrap();
+    ws.write_string(15, 1, "SUBTOTAL").unwrap();
+    ws.write_number(15, 4, 12000.0).unwrap();
+    ws.write_string(17, 1, "TOTAL").unwrap();
+    ws.write_number(17, 4, 12000.0).unwrap();
+    wb.save(&xlsx).unwrap();
+
+    let engine = ShaleEngine::new(dir.path().join("cache")).unwrap();
+    let query = format!(
+        r#"
+        FROM source("{}") AS inv
+        MODE STRICT
+        WHERE inv.details IS NOT NULL
+        EXTRACT {{ start_date: DATE, end_date: DATE, details: STRING?, amount: CURRENCY }}
+        "#,
+        xlsx.display()
+    );
+    let res = engine.execute(&query).await.unwrap();
+    let starts = res.batches[0].column(0).as_any().downcast_ref::<StringArray>().unwrap();
+    let ends = res.batches[0].column(1).as_any().downcast_ref::<StringArray>().unwrap();
+    assert_eq!(starts.value(0), "2026-11-23");
+    assert_eq!(ends.value(0), "2026-12-18");
+}

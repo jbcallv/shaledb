@@ -124,12 +124,17 @@ fn parse_row(
     for col in columns {
         let (cell_r, cell_c, raw) = match &col.source {
             ColumnSource::TableCol(c) => (row_idx, *c, sheet.cell(row_idx, *c).as_text()),
-            ColumnSource::Metadata { row, col: c, strip_prefix } => {
+            ColumnSource::Metadata { row, col: c, strip_prefix, range_part } => {
                 let text = sheet.cell(*row, *c).as_text();
-                let cleaned = strip_prefix
+                let mut cleaned = strip_prefix
                     .as_deref()
                     .and_then(|p| text.trim().strip_prefix(p))
                     .map_or_else(|| text.clone(), |v| v.trim().to_string());
+                if let Some(part) = range_part
+                    && let Some((a, b)) = split_range_pair(&cleaned)
+                {
+                    cleaned = if *part == 0 { a.to_string() } else { b.to_string() };
+                }
                 (*row, *c, cleaned)
             }
         };
@@ -225,6 +230,15 @@ fn verify_totals(
         passed += 1;
     }
     Ok(passed)
+}
+
+fn split_range_pair(val: &str) -> Option<(&str, &str)> {
+    for sep in [" - ", " – ", " — ", " to ", " .. "] {
+        if let Some((a, b)) = val.split_once(sep) {
+            return Some((a.trim(), b.trim()));
+        }
+    }
+    None
 }
 
 fn parse_numeric_cell(cell: &RawCell) -> Option<f64> {

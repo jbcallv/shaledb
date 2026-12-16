@@ -8,6 +8,7 @@ pub enum ColumnSource {
         row: usize,
         col: usize,
         strip_prefix: Option<String>,
+        range_part: Option<u8>,
     },
 }
 

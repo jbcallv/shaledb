@@ -1,0 +1,408 @@
+<script lang="ts">
+  import Logo from '$lib/landing/Logo.svelte';
+  import Pipeline from '$lib/landing/Pipeline.svelte';
+
+  const SALES = 'mailto:sales@eximotech.com';
+  const GITHUB = 'https://github.com/jbcallv/shaledb';
+  // Swap to the hosted docs site URL once it's deployed.
+  const DOCS = 'https://github.com/jbcallv/shaledb/blob/main/docs/GUIDE.md';
+
+  type Mode = 'strict' | 'explore' | 'quarantine';
+  let mode = $state<Mode>('strict');
+  let copied = $state(false);
+
+  const modes: { id: Mode; label: string; text: string }[] = [
+    { id: 'strict', label: 'Strict', text: 'Stops on anything that doesn’t add up. Use it when the numbers go into your books.' },
+    { id: 'explore', label: 'Explore', text: 'Skims thousands of files you’ve never opened and skips the ones that don’t fit.' },
+    { id: 'quarantine', label: 'Quarantine', text: 'Sets bad files aside and keeps going, so one broken PDF never stops the run.' }
+  ];
+
+  const install = 'cargo build --release --bin shale';
+  async function copy() {
+    try { await navigator.clipboard.writeText(install); } catch {}
+    copied = true;
+    setTimeout(() => (copied = false), 1600);
+  }
+</script>
+
+<svelte:head>
+  <title>ShaleDB · Your files are already a database</title>
+  <meta name="description" content="ShaleDB turns the spreadsheets, PDFs, invoices and scanned receipts your business runs on into answers you can trust. Free for developers." />
+  <meta property="og:title" content="ShaleDB · Query the mess. Prove the numbers." />
+  <meta property="og:description" content="Turn spreadsheets, PDFs and scans into verified answers in milliseconds. No data team, no AI guessing at your numbers." />
+  <meta name="theme-color" content="#0A0B0D" />
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
+  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@500;600;700&family=Inter:wght@400;500;600&family=JetBrains+Mono:wght@400;500&display=swap" rel="stylesheet" />
+</svelte:head>
+
+<div class="site">
+  <header class="top">
+    <nav class="wrap nav" aria-label="Main">
+      <a href="/" class="brand" aria-label="ShaleDB home"><Logo /> <span>shale<em>db</em></span></a>
+      <div class="links">
+        <a href="#how">How it works</a>
+        <a href="#teams">Use cases</a>
+        <a href="#pricing">Pricing</a>
+        <a href={DOCS}>Docs</a>
+        <a href={GITHUB}>GitHub</a>
+      </div>
+      <a href={DOCS} class="btn btn-sm">Get started</a>
+    </nav>
+  </header>
+
+  <main>
+    <!-- HERO -->
+    <section class="hero">
+      <svg class="strata" preserveAspectRatio="none" viewBox="0 0 1440 900" aria-hidden="true">
+        <g fill="none" stroke="#1A1D22"><path d="M0 120 C 300 90, 520 160, 820 120 S 1240 70, 1440 110" /><path d="M0 180 C 320 150, 540 220, 840 176 S 1250 130, 1440 170" /><path d="M0 250 C 340 215, 560 290, 860 240 S 1260 200, 1440 240" /><path d="M0 330 C 360 290, 580 370, 880 316 S 1270 280, 1440 320" /><path d="M0 420 C 380 375, 600 460, 900 404 S 1280 370, 1440 410" /></g>
+      </svg>
+      <div class="wrap hero-in">
+        <a href={GITHUB} class="pill"><span>Free for developers</span><i class="more">Open source · runs on your own machine</i> <b aria-hidden="true">→</b></a>
+        <h1>Query the mess.<br /><span class="acc">Prove the numbers.</span></h1>
+        <p class="lede">ShaleDB turns the spreadsheets, PDFs, invoices and scanned receipts your business already runs on into answers you can trust. No data team, no copy-paste, no AI guessing at your numbers. Every total is checked before it reaches you.</p>
+        <div class="ctas">
+          <a href={DOCS} class="btn">Get started free <span aria-hidden="true">→</span></a>
+          <a href={SALES} class="btn btn-ghost">Talk to sales</a>
+        </div>
+      </div>
+      <div class="wrap demo"><Pipeline /></div>
+    </section>
+
+    <!-- FORMATS -->
+    <section class="formats wrap">
+      <p class="eyebrow muted">Works with what you already have</p>
+      <ul class="chips">
+        <li>Excel &amp; Google Sheets exports</li><li>PDF invoices &amp; statements</li><li>Word &amp; PowerPoint</li><li>CSV &amp; JSON</li><li>Scanned receipts &amp; photos</li><li>PostgreSQL</li><li>Google Drive</li><li>Dropbox</li>
+      </ul>
+    </section>
+
+    <!-- WHY -->
+    <section class="sec wrap">
+      <div class="head">
+        <p class="eyebrow">Why Shale</p>
+        <h2>Your most important numbers are stuck in files. Shale makes them searchable, checkable and instant.</h2>
+        <p class="sub">Today that work means a data team building pipelines, or someone pasting AI summaries into a spreadsheet and hoping they’re right. Shale does the boring part once, then proves every answer.</p>
+      </div>
+      <div class="grid4">
+        <article class="card">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M3 9h18M9 3v18" /></svg>
+          <h3>No setup, no data team</h3>
+          <p>Point Shale at a folder or a Drive. It learns each file’s layout once, even when every vendor formats things differently.</p>
+        </article>
+        <article class="card">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z" /><path d="M8.5 12l2.5 2.5 4.5-5" /></svg>
+          <h3>Numbers you can trust</h3>
+          <p>Before anything reaches you, Shale checks that line items add up to the total, to the cent. Every answer traces back to its file and cell.</p>
+        </article>
+        <article class="card">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></svg>
+          <h3>Answers in milliseconds</h3>
+          <p>Once a file is read it stays ready. Thousands of documents come back faster than you can open one of them.</p>
+        </article>
+        <article class="card">
+          <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
+          <h3>Private by default</h3>
+          <p>Shale runs on your own machines and doesn’t send your files to an AI provider. Your data stays where it is.</p>
+        </article>
+      </div>
+    </section>
+
+    <!-- HOW -->
+    <section id="how" class="sec wrap">
+      <div class="head">
+        <p class="eyebrow">How it works</p>
+        <h2>Three steps from a pile of files to a clean table.</h2>
+      </div>
+      <ol class="steps">
+        <li class="card"><span class="num">01</span><h3>Connect your files</h3><p>A folder, Google Drive, Dropbox, a web link or a Postgres database. Nothing gets moved or copied first.</p></li>
+        <li class="card hot"><span class="num">02</span><h3>Shale learns and checks</h3><p>It figures out each layout, pulls out the fields you ask for and refuses anything whose totals don’t match.</p></li>
+        <li class="card"><span class="num">03</span><h3>Ask and ship</h3><p>Get answers right away, or sync clean data into Postgres, Excel, your dashboards or your AI agents.</p></li>
+      </ol>
+    </section>
+
+    <!-- USE CASES -->
+    <section id="teams" class="sec wrap">
+      <div class="head">
+        <p class="eyebrow">Use cases</p>
+        <h2>Built for teams buried in files.</h2>
+      </div>
+      <div class="grid4">
+        <article class="card"><h3>Finance</h3><p>Pull every invoice, statement and expense report into one table and reconcile it without retyping a number.</p></article>
+        <article class="card"><h3>Operations</h3><p>Fifty vendors sending timesheets and POs in fifty formats. Shale reads all of them the same way.</p></article>
+        <article class="card"><h3>Audit &amp; compliance</h3><p>Every figure links back to the exact file and cell it came from, with the math already checked.</p></article>
+        <article class="card"><h3>AI teams</h3><p>Give your agents verified rows instead of raw PDFs, so they stop making numbers up.</p></article>
+      </div>
+    </section>
+
+    <!-- BENCH -->
+    <section class="sec wrap bench">
+      <div class="bench-l">
+        <p class="eyebrow">Speed</p>
+        <p class="big">677<span> µs</span></p>
+        <p class="sub">to answer from a messy 5,000-row spreadsheet. That’s faster than your screen can refresh.</p>
+      </div>
+      <div class="tbl">
+        <table>
+          <thead><tr><th scope="col">What we tested</th><th scope="col" class="r">First read</th><th scope="col" class="r">After that</th></tr></thead>
+          <tbody>
+            <tr><th scope="row">One messy 5,000-row spreadsheet</th><td class="r dim">n/a</td><td class="r acc">677 µs</td></tr>
+            <tr><th scope="row">200 separate spreadsheets</th><td class="r dim">n/a</td><td class="r acc">1.89 ms</td></tr>
+            <tr><th scope="row">710 real corporate spreadsheets</th><td class="r">784 ms</td><td class="r acc">9 ms</td></tr>
+            <tr><th scope="row">626 scanned store receipts</th><td class="r">1.69 s</td><td class="r acc">8 ms</td></tr>
+          </tbody>
+        </table>
+        <p class="note">Apple Silicon laptop, release build. Reproduce it from the repo.</p>
+      </div>
+    </section>
+
+    <!-- DEVELOPERS -->
+    <section id="developers" class="sec wrap dev">
+      <div class="dev-l">
+        <p class="eyebrow">For developers</p>
+        <h2>SQL you already know, pointed at files.</h2>
+        <p class="sub">Declare the shape you want and how strict to be. Shale handles the rest, from the command line, an HTTP API or an MCP server for your agents.</p>
+        <div class="tabs" role="tablist" aria-label="Run mode">
+          {#each modes as m}
+            <button type="button" role="tab" aria-selected={mode === m.id} class:on={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
+          {/each}
+        </div>
+        <p class="mode-text">{modes.find((m) => m.id === mode)?.text}</p>
+        <button type="button" class="install" onclick={copy}><span class="dim">$</span> {install} <b>{copied ? 'Copied' : 'Copy'}</b></button>
+      </div>
+      <div class="code">
+        <div class="code-bar"><i></i><i></i><i></i><span>vendor_invoices.shql</span></div>
+        {#if mode === 'strict'}
+<pre><span class="k">FROM</span> source(<span class="s">"./invoices/**/*.xlsx"</span>)
+<span class="k">MODE</span> STRICT
+<span class="k">EXTRACT</span> {'{'}
+  vendor: <span class="t">STRING</span>,
+  date:   <span class="t">DATE</span>,
+  amount: <span class="t">CURRENCY</span>
+{'}'}
+<span class="k">WITH PROVENANCE</span>
+<span class="k">INTO</span> postgres(<span class="s">"postgres://ops@db/fin?table=invoices"</span>,
+              mode = <span class="s">"sync"</span>)</pre>
+        {:else if mode === 'explore'}
+<pre><span class="k">FROM</span> source(<span class="s">"./archive/**"</span>)
+<span class="k">MODE</span> SEMANTIC
+<span class="k">EXTRACT</span> *
+<span class="k">WHERE</span> SEMANTIC(<span class="s">"quarterly budget"</span>)
+<span class="k">LIMIT</span> 50
+
+<span class="c">-- files that don't fit are skipped, not fatal</span></pre>
+        {:else}
+<pre><span class="k">FROM</span> source(<span class="s">"gdrive://Finance/Receipts"</span>)
+<span class="k">MODE</span> QUARANTINE
+<span class="k">EXTRACT</span> {'{'}
+  merchant: <span class="t">STRING</span>,
+  total:    <span class="t">CURRENCY</span>
+{'}'}
+<span class="k">INTO</span> parquet(<span class="s">"./out/receipts.parquet"</span>)
+
+<span class="c">-- bad files are set aside, the run keeps going</span></pre>
+        {/if}
+        <div class="code-foot"><span><b>✓</b> totals match</span><span><b>✓</b> types</span><span><b>✓</b> source tracked</span></div>
+      </div>
+    </section>
+
+    <!-- PRICING -->
+    <section id="pricing" class="sec wrap">
+      <div class="head center">
+        <p class="eyebrow">Pricing</p>
+        <h2>Free to build with. Pay when you want us to run it.</h2>
+      </div>
+      <div class="plans">
+        <article class="plan">
+          <h3>Developer</h3>
+          <p class="price">Free <span>forever</span></p>
+          <p class="pdesc">The full open-source engine on your own machine.</p>
+          <ul>
+            <li>Every file type and database</li>
+            <li>Totals checking and source tracking</li>
+            <li>Command line, HTTP API and MCP server</li>
+            <li>Community support on GitHub</li>
+          </ul>
+          <a href={DOCS} class="btn btn-ghost">Get started</a>
+        </article>
+        <article class="plan hot">
+          <p class="badge">Coming soon</p>
+          <h3>Shale Cloud</h3>
+          <p class="price">Early access</p>
+          <p class="pdesc">We host and run Shale for you. Nothing to install.</p>
+          <ul>
+            <li>Everything in Developer</li>
+            <li>One-click Google Drive and Dropbox</li>
+            <li>Scheduled syncs into your database</li>
+            <li>Team sharing and email support</li>
+          </ul>
+          <a href="{SALES}?subject=Shale%20Cloud%20early%20access" class="btn">Join early access</a>
+        </article>
+        <article class="plan">
+          <h3>Enterprise</h3>
+          <p class="price">Custom</p>
+          <p class="pdesc">For regulated teams and large document volumes.</p>
+          <ul>
+            <li>Deploy in your cloud or on-prem</li>
+            <li>Single sign-on and audit logs</li>
+            <li>Custom connectors and onboarding</li>
+            <li>Dedicated support and SLA</li>
+          </ul>
+          <a href={SALES} class="btn btn-ghost">Talk to sales</a>
+        </article>
+      </div>
+    </section>
+
+    <!-- CTA -->
+    <section class="sec wrap">
+      <div class="final">
+        <svg class="strata" preserveAspectRatio="none" viewBox="0 0 1200 400" aria-hidden="true"><g fill="none" stroke="#1A1D22"><path d="M0 300 C 300 270, 600 330, 900 290 S 1150 260, 1200 280" /><path d="M0 340 C 320 310, 620 370, 920 330 S 1160 300, 1200 320" /><path d="M0 380 C 340 350, 640 410, 940 370 S 1170 340, 1200 360" /></g></svg>
+        <Logo size={56} />
+        <h2>Your files are already a database.</h2>
+        <p class="sub">Stop building pipelines for data that’s sitting right there. Ask it, check it, ship it.</p>
+        <div class="ctas">
+          <a href={DOCS} class="btn">Get started free</a>
+          <a href={SALES} class="btn btn-ghost">sales@eximotech.com</a>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="foot">
+    <div class="wrap foot-in">
+      <div class="brand small"><Logo size={22} /> <span>shale<em>db</em></span> <small>© 2026</small></div>
+      <div class="flinks"><a href={DOCS}>Docs</a><a href="#pricing">Pricing</a><a href={GITHUB}>GitHub</a><a href={SALES}>sales@eximotech.com</a></div>
+    </div>
+  </footer>
+</div>
+
+<style>
+  :global(html) { scroll-behavior: smooth; background: #0a0b0d; }
+  .site { background: #0a0b0d; color: #ecedee; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.55; overflow-x: clip; -webkit-font-smoothing: antialiased; }
+  .site a { color: inherit; text-decoration: none; }
+  .wrap { max-width: 1200px; margin: 0 auto; padding: 0 24px; }
+  h1, h2, h3 { font-family: 'Inter Tight', Inter, sans-serif; margin: 0; letter-spacing: -0.03em; }
+  p { margin: 0; }
+  .acc { color: #f0a35e; }
+  .dim, .muted { color: #80868e; }
+
+  .top { position: sticky; top: 0; z-index: 10; border-bottom: 1px solid #1a1d22; background: rgba(10, 11, 13, 0.8); backdrop-filter: blur(12px); }
+  .nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 14px; padding-bottom: 14px; }
+  .brand { display: flex; align-items: center; gap: 10px; }
+  .brand span { font-family: 'Inter Tight', Inter, sans-serif; font-weight: 700; font-size: 21px; letter-spacing: -0.03em; }
+  .brand em { font-style: normal; color: #80868e; font-weight: 600; }
+  .links { display: flex; gap: 28px; font-size: 14px; }
+  .links a { color: #b4b9bf; }
+  .links a:hover, .flinks a:hover { color: #f0a35e; }
+
+  .btn { display: inline-flex; align-items: center; gap: 8px; min-height: 48px; padding: 0 22px; border-radius: 10px; background: #f0a35e; color: #1a1206 !important; font-weight: 600; font-size: 15px; transition: background 0.15s, transform 0.15s; }
+  .btn:hover { background: #f6b97f; transform: translateY(-1px); }
+  .btn-sm { min-height: 44px; padding: 0 16px; font-size: 14px; }
+  .btn-ghost { background: transparent; border: 1px solid #2a2e35; color: #ecedee !important; }
+  .btn-ghost:hover { background: #111317; border-color: #3a3f47; }
+
+  .hero { position: relative; padding: 96px 0 40px; }
+  .strata { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.6; pointer-events: none; }
+  .hero-in { position: relative; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 28px; }
+  .pill { display: inline-flex; align-items: center; gap: 10px; border: 1px solid #2a2e35; background: #111317; border-radius: 999px; padding: 6px 14px 6px 6px; font-size: 13px; color: #b4b9bf; }
+  .pill span { background: rgba(240, 163, 94, 0.14); color: #f0a35e; border-radius: 999px; padding: 3px 10px; font-weight: 600; }
+  .pill b { color: #f0a35e; }
+  .pill i { font-style: normal; }
+  .pill span { white-space: nowrap; }
+  h1 { font-size: clamp(46px, 7.2vw, 96px); line-height: 0.98; letter-spacing: -0.045em; font-weight: 700; }
+  .lede { max-width: 700px; font-size: clamp(17px, 1.6vw, 20px); color: #a3a9b0; }
+  .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
+  .demo { position: relative; margin-top: 72px; }
+
+  .formats { padding-top: 56px; display: flex; flex-direction: column; align-items: center; gap: 22px; }
+  .eyebrow { font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: #f0a35e; }
+  .eyebrow.muted { color: #80868e; }
+  .chips { list-style: none; margin: 0; padding: 0; display: flex; flex-wrap: wrap; justify-content: center; gap: 10px; }
+  .chips li { border: 1px solid #22262c; border-radius: 999px; padding: 8px 16px; font-size: 14px; color: #c5c9ce; }
+
+  .sec { padding-top: 120px; }
+  .head { display: flex; flex-direction: column; gap: 16px; max-width: 780px; margin-bottom: 48px; }
+  .head.center { margin-left: auto; margin-right: auto; text-align: center; align-items: center; }
+  h2 { font-size: clamp(32px, 4vw, 52px); line-height: 1.05; letter-spacing: -0.035em; font-weight: 700; }
+  .sub { font-size: 18px; color: #a3a9b0; }
+
+  .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px; }
+  .card { background: #0e1013; border: 1px solid #1e2127; border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 12px; transition: border-color 0.2s; }
+  .card:hover { border-color: #2e333b; }
+  .card h3 { font-size: 20px; letter-spacing: -0.02em; }
+  .card p { color: #a3a9b0; font-size: 15px; }
+  .ic { width: 36px; height: 36px; fill: none; stroke: #f0a35e; stroke-width: 1.5; }
+
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; }
+  .num { font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #f0a35e; }
+  .card.hot { border-color: rgba(240, 163, 94, 0.5); background: rgba(240, 163, 94, 0.05); }
+
+  .bench { display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-end; }
+  .bench-l { flex: 1 1 340px; display: flex; flex-direction: column; gap: 16px; }
+  .big { font-family: 'Inter Tight', Inter, sans-serif; font-weight: 700; font-size: clamp(80px, 11vw, 150px); line-height: 0.9; letter-spacing: -0.05em; }
+  .big span { color: #f0a35e; font-size: 0.42em; letter-spacing: -0.02em; }
+  .tbl { flex: 1.6 1 520px; min-width: 0; }
+  table { width: 100%; border-collapse: separate; border-spacing: 0; border: 1px solid #1e2127; border-radius: 18px; overflow: hidden; background: #0e1013; font-size: 15px; }
+  th, td { padding: 18px 20px; text-align: left; border-bottom: 1px solid #1e2127; }
+  thead th { font-size: 12px; font-weight: 500; color: #80868e; font-family: 'JetBrains Mono', monospace; }
+  tbody th { font-weight: 500; color: #d5d8dc; }
+  tbody tr:last-child th, tbody tr:last-child td { border-bottom: 0; }
+  td { font-family: 'JetBrains Mono', monospace; color: #d5d8dc; }
+  .r { text-align: right; }
+  td.acc { color: #f0a35e; }
+  .note { margin-top: 12px; font-size: 13px; color: #80868e; }
+
+  .dev { display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-start; }
+  .dev-l { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
+  .tabs { display: flex; gap: 6px; background: #0e1013; border: 1px solid #1e2127; border-radius: 12px; padding: 5px; align-self: flex-start; }
+  .tabs button { border: 0; cursor: pointer; border-radius: 8px; padding: 0 16px; min-height: 44px; font: 500 14px Inter, sans-serif; background: transparent; color: #b4b9bf; }
+  .tabs button.on { background: #f0a35e; color: #1a1206; }
+  .mode-text { color: #c5c9ce; font-size: 15px; padding: 16px 18px; background: #0e1013; border: 1px solid #1e2127; border-radius: 12px; min-height: 78px; box-sizing: border-box; }
+  .install { align-self: flex-start; display: inline-flex; align-items: center; gap: 12px; max-width: 100%; min-height: 48px; padding: 0 18px; background: #111317; color: #ecedee; border: 1px solid #2a2e35; border-radius: 10px; font: 13px 'JetBrains Mono', monospace; cursor: pointer; }
+  .install b { color: #f0a35e; font: 600 12px Inter, sans-serif; }
+  .code { flex: 1.3 1 520px; min-width: 0; background: #0e1013; border: 1px solid #1e2127; border-radius: 18px; overflow: hidden; }
+  .code-bar { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid #1e2127; }
+  .code-bar i { width: 10px; height: 10px; border-radius: 50%; background: #2a2e35; }
+  .code-bar span { margin-left: 10px; font: 12px 'JetBrains Mono', monospace; color: #80868e; }
+  pre { margin: 0; padding: 24px; min-height: 300px; box-sizing: border-box; font: 14px/1.75 'JetBrains Mono', monospace; color: #d5d8dc; overflow-x: auto; }
+  .k { color: #f0a35e; } .s { color: #9fd4b5; } .t { color: #8fb8de; } .c { color: #6e747c; }
+  .code-foot { display: flex; flex-wrap: wrap; gap: 18px; border-top: 1px solid #1e2127; padding: 14px 24px; font-size: 12px; color: #80868e; }
+  .code-foot b { color: #7fd1a0; }
+
+  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; align-items: stretch; }
+  .plan { position: relative; background: #0e1013; border: 1px solid #1e2127; border-radius: 20px; padding: 32px; display: flex; flex-direction: column; gap: 14px; }
+  .plan.hot { border-color: rgba(240, 163, 94, 0.55); background: linear-gradient(#120f0c, #0e1013); }
+  .plan h3 { font-size: 20px; }
+  .price { font-family: 'Inter Tight', Inter, sans-serif; font-size: 40px; font-weight: 700; letter-spacing: -0.04em; }
+  .price span { font-size: 16px; color: #80868e; font-weight: 500; letter-spacing: 0; }
+  .pdesc { color: #a3a9b0; font-size: 15px; }
+  .plan ul { list-style: none; margin: 8px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 10px; flex: 1; }
+  .plan li { position: relative; padding-left: 26px; font-size: 15px; color: #d5d8dc; }
+  .plan li::before { content: ''; position: absolute; left: 2px; top: 6px; width: 12px; height: 7px; border-left: 2px solid #f0a35e; border-bottom: 2px solid #f0a35e; transform: rotate(-45deg); }
+  .plan .btn { justify-content: center; }
+  .badge { position: absolute; top: 28px; right: 28px; font-size: 12px; font-weight: 600; color: #f0a35e; background: rgba(240, 163, 94, 0.12); padding: 4px 10px; border-radius: 999px; }
+
+  .final { position: relative; overflow: hidden; border: 1px solid #1e2127; border-radius: 24px; background: #0e1013; padding: clamp(48px, 8vw, 104px) 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 24px; }
+  .final > :global(*) { position: relative; }
+  .final .strata { position: absolute; }
+  .final h2 { font-size: clamp(36px, 5vw, 64px); }
+  .final .sub { max-width: 520px; }
+
+  .foot { border-top: 1px solid #1a1d22; margin-top: 120px; padding: 40px 0; }
+  .foot-in { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 20px; font-size: 14px; color: #80868e; }
+  .brand.small span { font-size: 17px; }
+  .brand small { margin-left: 6px; font-size: 14px; }
+  .flinks { display: flex; flex-wrap: wrap; gap: 24px; }
+  .flinks a { color: #a3a9b0; }
+
+  @media (max-width: 860px) { .links { display: none; } }
+  @media (max-width: 640px) {
+    .hero { padding-top: 64px; }
+    .demo { margin-top: 48px; }
+    .sec { padding-top: 88px; }
+    .card, .plan { padding: 24px; }
+    th, td { padding: 14px 14px; font-size: 14px; }
+    .install { font-size: 12px; }
+    .pill .more { display: none; }
+  }
+</style>

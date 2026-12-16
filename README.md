@@ -1,51 +1,70 @@
+<p align="center">
+  <a href="https://shaledb.com">
+    <img src="docs/assets/shaledb-banner.png" alt="ShaleDB — Query the mess. Prove the numbers." width="100%" />
+  </a>
+</p>
+
+<p align="center">
+  <a href="https://shaledb.com">Website</a> ·
+  <a href="https://docs.shaledb.com">Docs</a> ·
+  <a href="media/demos">Demo Videos</a> ·
+  <a href="https://eximotech.zohobookings.com/4939300000000042045">Book a call</a> ·
+  <a href="AGENTS.md">Agent Spec</a>
+</p>
+
+---
+
 # ShaleDB
 
-**Zero-ETL, verifiable query engine in Rust for messy files and live databases.**
+**ShaleDB** is an open-source, zero-ETL query and verification engine written in Rust. Point it at messy spreadsheets, multi-page PDFs, Word docs, PowerPoint decks, CSV/JSON exports, scanned receipts, or live PostgreSQL tables and query them directly at rest with **ShaleQL** — or verify and stream clean rows straight into Postgres, Parquet, or CSV with **\$0 LLM cost**.
 
-[Website](https://shaledb.com) · [Docs](https://docs.shaledb.com) · [Book a call](https://eximotech.zohobookings.com/4939300000000042045)
-
-Query unnormalized spreadsheets, multi-page PDFs, Word documents, PowerPoint decks, CSV/JSON exports, scanned images, and PostgreSQL tables directly at rest using **ShaleQL** — or project and stream verified outputs straight into PostgreSQL, Parquet, and CSV without building brittle ingestion scripts.
-
-* **Zero LLM API cost:** Deterministic structural synthesis, orthogonal concept-vector header matching, algebraic `TotalCheck` proofs, and perceptual image hashing run locally in Rust.
-* **Sub-2ms warm latency:** Stat-first `redb` catalog (`56`-byte binary entries), per-file Arrow IPC shards, compacted Parquet, and Apache DataFusion vectorized execution.
-* **Deterministic accuracy gates:** `MODE STRICT` and `MODE QUARANTINE` prove cell types and `SUM(line_items) == TOTAL` math before a single row reaches downstream tables.
+* **Layout discovery & auto-mapping** (`shale schemas`, `EXTRACT *`, orthogonal concept vectors, algebraic proofs). [Docs](https://docs.shaledb.com/docs/shaleql)
+* **Mathematical verification** (`TotalCheck` proving `SUM(line_items) == TOTAL` to the cent + cell-level `_provenance`). [Docs](https://docs.shaledb.com/docs/shaleql)
+* **Sub-2ms warm execution** (`redb` binary stat-index, Arrow IPC shards, compacted Parquet, DataFusion 56). [Docs](https://docs.shaledb.com/docs/introduction)
+* **Direct Postgres & file sinks** (`INTO postgres | parquet | csv` with `VALUES (...)` projection and `sync` hashing). [Docs](https://docs.shaledb.com/docs/connectors)
+* **Local-first HTTP API & MCP server** (`shale serve`, `shale mcp`, plus local Web Studio & Docs). [Docs](https://docs.shaledb.com/docs/api)
 
 ---
 
 ## Architecture
 
-```text
-  Raw Files / Folders / Cloud / Postgres
-     │  (local dir, ** glob, gdrive://, dropbox://, https://, postgres://)
-     ▼
-  shale-connectors       Stat-first metadata (size, mtime, streaming blake3) + format decoders
-     │                   calamine (.xlsx/.xls/.ods), lopdf 2D PDF, DOCX/PPTX XML, image dHash
-     ▼
-  shale-synthesizer      Declarative ExtractionPlan IR (once per unique layout template)
-     │                   Header detection · concept vectors · algebraic TotalCheck · EXTRACT *
-     ▼
-  shale-verifier         Row & conservation proof gate (Strict | Semantic | Quarantine)
-     │                   Enforces strict types + |SUM(col) - TOTAL| <= $0.01 + cell provenance
-     ▼
-  shale-cache            ACID redb index + Arrow IPC delta shards + compacted Parquet + sink sigs
-     │
-     ▼
-  shale-engine           Apache DataFusion 56 SQL + UDFs (FUZZY_MATCH, HAMMING_DIST, SEMANTIC)
-     │
-     └──► Outputs        CLI (table / json / csv) · HTTP API · MCP · INTO postgres | parquet | csv
-```
+ShaleDB separates **one-time structure planning** from **deterministic verification and vectorized execution** — compiling raw files into verified Apache Arrow/Parquet projections on demand:
+
+<p align="center">
+  <img src="docs/assets/shaledb-architecture.png" alt="ShaleDB Architecture" width="100%" />
+</p>
+
+| Crate | Role |
+| :--- | :--- |
+| `shale-types` | Core data types, currency/date parsers, `Schema`, `ExecutionMode`, `Provenance` |
+| `shale-lang` | `ShaleQL` lexer, parser, CTE planner, `EXTRACT *`, `FROM` hints, `INTO` / `VALUES` |
+| `shale-connectors` | Recursive dir & glob discovery, streaming `blake3`, `calamine`, `lopdf` 2D PDF, DOCX/PPTX, `dHash`/OCR, Cloud, Postgres `COPY` |
+| `shale-synthesizer` | `ExtractionPlan` IR, concept-vector matcher, algebraic `TotalCheck` inference, `infer_sheet_schema` |
+| `shale-verifier` | Deterministic `StrictType` + conservation proof gate (`Strict` / `Semantic` / `Quarantine`) |
+| `shale-cache` | ACID `redb` catalog (`catalog.redb`), Arrow IPC delta shards, compacted Parquet, `sync` state signatures |
+| `shale-engine` | `rayon` parallel ingest, DataFusion runtime, UDFs (`FUZZY_MATCH`, `HAMMING_DIST`, `SEMANTIC`), schema clustering, quarantine |
+| `shale-cli` | Single native binary (`query`, `schemas`, `inspect`, `verify`, `serve`, `mcp`) |
 
 ---
 
-## Why Not DuckDB or an LLM Wrapper?
+## Demos
 
-| Dimension | Traditional ETL / DuckDB | Pure LLM Wrappers | **ShaleDB** |
-| :--- | :--- | :--- | :--- |
-| **Messy banners, offset headers, merged metadata cells** | Breaks or needs custom scripts | Slow, expensive per row | Synthesizes reusable `ExtractionPlan` IR once per template |
-| **Numeric & math correctness** | Assumes clean columns | Hallucinates arithmetic | Enforces `StrictType` + `TotalCheck` (`SUM == TOTAL`) proofs |
-| **Header mismatch & unknown layouts** | Fails unless exact match | Pays tokens on every call | `$0` concept-vector + algebraic mapping, `EXTRACT *`, `shale schemas` |
-| **Drifted / corrupted incoming files** | Crashes pipeline or silent nulls | Undetectable silent errors | `MODE QUARANTINE` isolates bad files with exact coordinates |
-| **Cost per million files** | Pipeline engineering time | Token cost scales linearly | `$0` external API cost, single native Rust binary |
+MP4 launch clips live in [`media/demos/`](media/demos) (ready to preview or share):
+
+| Demo | Highlights | File |
+| :--- | :--- | :--- |
+| **809 Real Corporate `.xls` Files** | `shale schemas` clustering → `3,029 ms` cold → **`14 ms` warm** (`$0.00` LLM) | [Watch `clip1_euses_809_files.mp4`](media/demos/clip1_euses_809_files.mp4) |
+| **Zero-LLM Mapping & Quarantine** | `MODE STRICT` catches `$8,799` delta → `MODE QUARANTINE` isolates bad file + **`2 ms` `sync`** | [Watch `clip2_quarantine_postgres_sync.mp4`](media/demos/clip2_quarantine_postgres_sync.mp4) |
+
+---
+
+## Execution Modes (`STRICT`, `SEMANTIC`, `QUARANTINE`)
+
+| Mode | Missing / Unparseable Cells | Bad `TOTAL` Math | Unrelated Files in Folder | Best For |
+| :--- | :--- | :--- | :--- | :--- |
+| **`MODE STRICT`** *(Default)* | Fails query with `file [sheet R:C]` | Fails query loudly | Fails if schema doesn't match | Financial closes & books where any error must stop the run |
+| **`MODE SEMANTIC`** | Coerces to `NULL` + logs warning | Enforces if total row present | Skips incompatible files quietly | Exploring chaotic folders (`EXTRACT *`, `SEMANTIC("...")`) |
+| **`MODE QUARANTINE`** | Rejects bad file (strict per file) | Isolates bad file cleanly | Isolates in `quarantined` report | Production `INTO postgres(...)` syncs — bad uploads never block or pollute good rows |
 
 ---
 
@@ -57,15 +76,14 @@ cd shaledb
 cargo build --release --bin shale
 ```
 
-### 1. Discover Layouts Across Any Unseen Directory
-Pass a directory path directly (ShaleDB walks subdirectories recursively) to cluster files by template layout:
+### 1. Discover Layouts Across Any Directory
+Point `shale schemas` at a folder path directly — subdirectories walk recursively:
 
 ```zsh
 ./target/release/shale schemas "./invoices" --format table
 ```
 
-### 2. Schema-Less Exploration (`EXTRACT *`)
-Inspect unfamiliar folders without guessing column names upfront:
+### 2. Explore Unknown Files Without Guessing Columns (`EXTRACT *`)
 
 ```zsh
 ./target/release/shale query '
@@ -76,13 +94,13 @@ Inspect unfamiliar folders without guessing column names upfront:
 '
 ```
 
-### 3. Strictly Verified Multi-File Reconciliation → Postgres Sink (`INTO ... VALUES`)
-Extract extra columns (`notes`, `amount`) for filtering and `TotalCheck` math verification, keep only the columns you want in PostgreSQL, and skip unchanged re-runs automatically with `mode = "sync"`:
+### 3. Strictly Verified Sync → PostgreSQL (`MODE QUARANTINE` + `INTO ... VALUES`)
+Extract extra columns (`notes`, `amount`) for filtering and `TotalCheck` proofs, quarantine any broken spreadsheets, and sync only verified projections into Postgres:
 
 ```zsh
 ./target/release/shale query '
   FROM source("./invoices") AS inv
-  MODE STRICT
+  MODE QUARANTINE
   WHERE inv.notes IS NOT NULL AND inv.amount > 0
   EXTRACT {
     bill_to: STRING,
@@ -92,12 +110,14 @@ Extract extra columns (`notes`, `amount`) for filtering and `TotalCheck` math ve
     amount: CURRENCY
   }
   WITH PROVENANCE
-  INTO postgres("postgres://user:pass@localhost:5432/analytics", table = "clean_invoices", mode = "sync")
+  INTO postgres("postgres://user:pass@localhost:5432/analytics",
+                table = "clean_invoices",
+                mode = "sync")
   VALUES (bill_to, start_date, end_date, amount, _provenance)
 '
 ```
 
-### 4. Multi-Modal Joins Across Excel, PDFs, Images, and Live Postgres
+### 4. Multi-Modal Joins Across Excel, PDFs, Images & Live Postgres
 
 ```zsh
 ./target/release/shale query '
@@ -129,58 +149,6 @@ Extract extra columns (`notes`, `amount`) for filtering and `TotalCheck` math ve
 
 ---
 
-## Supported Sources & Sinks
-
-| Source / Sink | Extensions / URI | Capabilities |
-| :--- | :--- | :--- |
-| **Directories & Globs** | `./dir`, `./dir/**/*.xlsx` | Bare directory recursive walk (ignores `.git`/`.shale_cache`) & glob matching |
-| **Spreadsheets** | `.xlsx`, `.xls`, `.ods` | Multi-sheet, offset headers, `Key: Value` / adjacent / vertical anchors, date-range splitting, `TotalCheck` |
-| **PDFs & Office Docs** | `.pdf`, `.docx`, `.pptx`, `.txt`, `.md`, `.log` | 2D `(x, y)` coordinate PDF table reconstruction (`pdf_table_p{n}`), page/slide streams, Word `<w:tbl>` |
-| **Tabular & Semi-Structured** | `.csv`, `.tsv`, `.json`, `.jsonl` | Flexible ragged rows, nested object key flattening |
-| **Images** | `.png`, `.jpg`, `.jpeg`, `.webp`, `.tiff`, `.bmp` | Zero-cost `width`, `height`, 64-bit perceptual `dHash` (`HAMMING_DIST`), optional `SHALE_OCR` |
-| **Cloud Storage** | `gdrive://`, `dropbox://`, `https://` | Incremental `ETag` / `md5Checksum` sync into `.shale_cache/remote/` |
-| **PostgreSQL (Read & Write)** | `postgres://user:pass@host:5432/db` | Federation read (`?table=` / `?query=`) + transactional `COPY ... FROM STDIN (FORMAT csv)` write sink |
-| **File Sinks** | `INTO parquet(...)`, `INTO csv(...)` | Atomic `replace`, `append`, and `blake3` Arrow IPC `sync` modes with `VALUES (...)` projection |
-
----
-
-## Execution Modes & Built-in UDFs
-
-* **`MODE STRICT`** *(Default)* — Fails fast on type violations (`file [sheet R{row}:C{col}]`) and `TotalCheck` mismatches (`|SUM(col) - TOTAL| > $0.01`).
-* **`MODE SEMANTIC`** — Evaluates `SEMANTIC("...")` filters and skips incompatible file templates in heterogeneous lakes.
-* **`MODE QUARANTINE`** — Enforces full `STRICT` verification per file while isolating drifted/corrupted files in `quarantined` instead of halting pipelines or writing dirty rows.
-
-**Built-in DataFusion UDFs:**
-* `FUZZY_MATCH(a, b, threshold)` — normalized Jaro-Winkler boolean match (`0.0..1.0`)
-* `SIMILARITY(a, b)` — normalized Jaro-Winkler score
-* `HAMMING_DIST(dhash_a, dhash_b)` — bitwise perceptual distance between 64-bit hex `dHash`es
-* `SEMANTIC("natural language query")` — local token + character-trigram similarity
-
----
-
-## CLI, HTTP Server & MCP
-
-```zsh
-# Discover template clusters and inferred schemas across any directory
-./target/release/shale schemas "./data" --format table
-
-# Inspect raw top rows and sheet fingerprints
-./target/release/shale inspect "./data/*.xlsx"
-
-# Run strict extraction & TotalCheck verification without running a full query
-./target/release/shale verify "./data/*.xlsx" --schema "vendor:STRING,amount:CURRENCY"
-
-# Run HTTP JSON API server (/health, /connectors, /schemas, /inspect, /verify, /query)
-./target/release/shale serve --addr 127.0.0.1:8080
-
-# Run stdio MCP server for AI coding agents (exposes `shale_query`)
-./target/release/shale mcp
-```
-
-Environment variables: `SHALE_OCR` (`auto`, `tesseract`, `vision`, `cmd:<bin>`, `none`), `SHALE_GDRIVE_TOKEN`, `SHALE_DROPBOX_TOKEN`, and optional `SHALE_LLM_KEY` / `SHALE_LLM_URL` / `SHALE_LLM_MODEL`.
-
----
-
 ## Measured Performance
 
 Benchmarked on Apple Silicon (`release` profile):
@@ -189,37 +157,32 @@ Benchmarked on Apple Silicon (`release` profile):
 | :--- | :--- | :--- |
 | **5,000-row messy `.xlsx` (`Criterion`)** | — | **`677 µs`** |
 | **200 separate `.xlsx` files (`5,000` rows, `Criterion`)** | — | **`1.89 ms`** |
-| **710 real EUSES corporate `.xls` files (`MODE SEMANTIC`)** | `784 ms` | **`9 ms`** |
-| **626 SROIE receipt scans (`4961×7016` JPEG `dHash`)** | `1.69 s` | **`8 ms`** |
+| **710 real corporate `.xls` files (`MODE SEMANTIC`)** | `784 ms` | **`9 ms`** |
+| **626 receipt scans (`4961×7016` JPEG `dHash`)** | `1.69 s` | **`8 ms`** |
 
 ---
 
-## Workspace & Apps
+## Supported Sources, Sinks & UDFs
 
-```text
-shaledb/
-├── crates/
-│   ├── shale-types        Core values, currency/date parsers, Schema, ExecutionMode, Provenance
-│   ├── shale-lang         ShaleQL lexer, parser, CTE planner, INTO / VALUES syntax
-│   ├── shale-connectors   Local dir/glob, blake3, calamine, lopdf 2D, DOCX/PPTX, image dHash/OCR, cloud, Postgres
-│   ├── shale-synthesizer  Structural IR planner, concept-vector matcher, algebraic TotalCheck, infer_sheet_schema
-│   ├── shale-verifier     Strict type & conservation verification gate
-│   ├── shale-cache        redb stat/plan/sink store + Arrow IPC shards + Parquet streaming
-│   ├── shale-engine       rayon cold ingest, DataFusion runtime, schema clustering, quarantine, sinks
-│   └── shale-cli          CLI, HTTP server, and stdio MCP server
-├── studio/                SvelteKit Financial Dashboard + SQL Query Studio
-├── docs-site/             SvelteKit docs site for docs.shaledb.com, rendered from docs-site/src/content/*.md
-├── landing-page/          SvelteKit marketing site for shaledb.com (Netlify base dir: landing-page)
-└── docs/                  Markdown human reference (docs/GUIDE.md) & agent spec (AGENTS.md)
-```
+* **Files & Directories:** `.xlsx`, `.xls`, `.ods`, `.csv`, `.tsv`, `.json`, `.jsonl`, `.pdf` (`pdf-extract` + `lopdf` 2D tables), `.docx`, `.pptx`, `.txt`, `.md`, `.log`, `.png`, `.jpg`, `.webp`, `.tiff`, `.bmp`
+* **Cloud & Databases:** `gdrive://`, `dropbox://`, `https://`, `postgres://` (federation read + transactional `COPY ... FROM STDIN` write sink)
+* **Sinks:** `INTO postgres(...)`, `INTO parquet(...)`, `INTO csv(...)` supporting `replace`, `append`, and `blake3` `sync` modes + `VALUES (...)`
+* **UDFs:** `FUZZY_MATCH(a, b, threshold)`, `SIMILARITY(a, b)`, `HAMMING_DIST(dhash_a, dhash_b)`, `SEMANTIC("...")`
 
-### Verification
+---
+
+## CLI, HTTP Server & Tests
 
 ```zsh
+./target/release/shale serve --addr 127.0.0.1:8080   # HTTP JSON API (/health, /schemas, /inspect, /verify, /query)
+./target/release/shale mcp                           # Stdio MCP server for AI agents
+
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace
 ```
 
+---
+
 ## License
 
-ShaleDB is open source under the [Apache License 2.0](LICENSE). You can use, modify and distribute it, including commercially, as long as you keep the license and copyright notices.
+Apache License 2.0 — see [LICENSE](LICENSE).

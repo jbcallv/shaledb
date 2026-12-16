@@ -29,11 +29,11 @@
 
 <p align="center">
   <a href="media/demos/exec_walkthrough_1080p.mp4">
-    <img src="docs/assets/exec_walkthrough_poster.jpg" alt="Watch the 2-minute walkthrough: messy partner spreadsheets to a verified, cell-audited answer with no ETL" width="100%" />
+    <img src="docs/assets/exec_walkthrough.gif" alt="ShaleDB 2-minute walkthrough: messy partner spreadsheets to a verified, cell-audited answer with no ETL" width="100%" />
   </a>
 </p>
 
-<p align="center"><sub>2-minute walkthrough: three partners' loss runs in different layouts, one query, the bad file quarantined, and every number traced to its source cell.<br>More demos: <a href="media/demos/clip1_euses_809_files.mp4">809 real corporate spreadsheets (14ms warm)</a> · <a href="media/demos/clip2_quarantine_postgres_sync.mp4">Quarantine + incremental sync (2ms)</a></sub></p>
+<p align="center"><sub>2-minute walkthrough (click for the full 1080p MP4): three partners' loss runs in different layouts, one query, the bad file quarantined, and every number traced to its source cell.<br>More demos: <a href="media/demos/clip1_euses_809_files.mp4">809 real corporate spreadsheets (14ms warm)</a> · <a href="media/demos/clip2_quarantine_postgres_sync.mp4">Quarantine + incremental sync (2ms)</a></sub></p>
 
 * **Layout discovery & auto-mapping** (`shale schemas`, `EXTRACT *`, orthogonal concept vectors, algebraic proofs). [Docs](https://docs.shaledb.com/docs/shaleql)
 * **Mathematical verification** (`TotalCheck` proving `SUM(line_items) == TOTAL` to the cent + cell-level `_provenance`). [Docs](https://docs.shaledb.com/docs/shaleql)

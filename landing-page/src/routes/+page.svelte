@@ -148,6 +148,20 @@
       </ol>
     </section>
 
+    <!-- DEMO VIDEO -->
+    <section id="demo" class="sec wrap">
+      <div class="head">
+        <p class="eyebrow">See it work</p>
+        <h2>Two minutes from messy partner files to a verified answer.</h2>
+        <p class="sub">Three loss runs in three layouts, one query, the bad file set aside, and every number traced to the cell it came from.</p>
+      </div>
+      <div class="vid">
+        <video controls preload="none" playsinline poster="/media/exec_walkthrough_poster.jpg" width="1920" height="1080">
+          <source src="/media/exec_walkthrough_1080p.mp4" type="video/mp4" />
+        </video>
+      </div>
+    </section>
+
     <!-- USE CASES -->
     <section id="teams" class="sec wrap">
       <div class="head">
@@ -354,6 +368,8 @@
   .sub { font-size: 18px; color: #a3a9b0; }
 
   .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .vid { border: 1px solid #1e2127; border-radius: 18px; overflow: hidden; background: #0b0e14; box-shadow: 0 40px 120px rgba(0,0,0,.45); }
+  .vid video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #0b0e14; }
   .card { background: #0e1013; border: 1px solid #1e2127; border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 12px; transition: border-color 0.2s; }
   .card:hover { border-color: #2e333b; }
   .card h3 { font-size: 20px; letter-spacing: -0.02em; }

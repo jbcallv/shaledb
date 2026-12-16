@@ -11,3 +11,6 @@ docs-site/.svelte-kit/
 docs-site/build/
 out/
 test_data/
+.neon
+node_modules/
+.env.local

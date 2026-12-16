@@ -569,12 +569,12 @@ async fn fresh_oauth_token(cfg: &CloudConfig, store: &CloudStore, crypto: &Crypt
         Ok((access, exp)) => {
             let enc = crypto.encrypt(&access)?;
             store
-                .update_connection_tokens(&conn.id, Some(&enc), exp.as_deref(), "connected")
+                .update_connection_tokens(&conn.workspace_id, &conn.id, Some(&enc), exp.as_deref(), "connected")
                 .await?;
             Ok(access)
         }
         Err(e) => {
-            let _ = store.update_connection_tokens(&conn.id, None, None, "error").await;
+            let _ = store.update_connection_tokens(&conn.workspace_id, &conn.id, None, None, "error").await;
             Err(ShaleError::Engine(format!("{} connection expired — reconnect in Connections ({e})", conn.provider)))
         }
     }

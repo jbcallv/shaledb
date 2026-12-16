@@ -241,3 +241,26 @@ async fn supabase_auth_builds_authorize_url_when_configured() {
     assert!(url.contains("provider=github"));
     assert!(url.contains("redirect_to=https%3A%2F%2Fdashboard.shaledb.com%2Fapi%2Fauth%2Fsupabase%2Fcallback"));
 }
+
+#[test]
+fn postgres_schema_enforces_rls_on_all_tables() {
+    let sql = shale_cloud::store_pg::rls_migrations_sql();
+    for tbl in [
+        "users",
+        "auth_identities",
+        "sessions",
+        "magic_links",
+        "oauth_states",
+        "workspaces",
+        "memberships",
+        "cloud_connections",
+        "sources",
+        "saved_queries",
+        "destinations",
+        "quarantine",
+        "usage_events",
+    ] {
+        assert!(sql.contains(&format!("ALTER TABLE {tbl} ENABLE ROW LEVEL SECURITY;")), "missing ENABLE RLS for {tbl}");
+        assert!(sql.contains(&format!("ALTER TABLE {tbl} FORCE ROW LEVEL SECURITY;")), "missing FORCE RLS for {tbl}");
+    }
+}

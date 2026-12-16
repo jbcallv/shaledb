@@ -357,16 +357,17 @@ impl CloudStore {
 
     pub async fn update_connection_tokens(
         &self,
+        ws_id: &str,
         id: &str,
         access_enc: Option<&str>,
         expires_at: Option<&str>,
         status: &str,
     ) -> Result<()> {
         match self {
-            Self::Pg(pg) => pg.update_connection_tokens(id, access_enc, expires_at, status).await,
+            Self::Pg(pg) => pg.update_connection_tokens(ws_id, id, access_enc, expires_at, status).await,
             Self::Local(l) => {
                 let mut d = l.mem.lock().unwrap();
-                if let Some(c) = d.connections.iter_mut().find(|c| c.id == id) {
+                if let Some(c) = d.connections.iter_mut().find(|c| c.workspace_id == ws_id && c.id == id) {
                     if let Some(a) = access_enc {
                         c.access_token_enc = Some(a.into());
                     }
@@ -423,12 +424,12 @@ impl CloudStore {
         }
     }
 
-    pub async fn update_source_sync(&self, id: &str, file_count: i64, quar_count: i64, last_sync_at: &str, status: &str) -> Result<()> {
+    pub async fn update_source_sync(&self, ws_id: &str, id: &str, file_count: i64, quar_count: i64, last_sync_at: &str, status: &str) -> Result<()> {
         match self {
-            Self::Pg(pg) => pg.update_source_sync(id, file_count, quar_count, last_sync_at, status).await,
+            Self::Pg(pg) => pg.update_source_sync(ws_id, id, file_count, quar_count, last_sync_at, status).await,
             Self::Local(l) => {
                 let mut d = l.mem.lock().unwrap();
-                if let Some((_, s)) = d.sources.iter_mut().find(|(_, s)| s.id == id) {
+                if let Some((_, s)) = d.sources.iter_mut().find(|(w, s)| w == ws_id && s.id == id) {
                     s.file_count = file_count;
                     s.quarantined_count = quar_count;
                     s.last_sync_at = Some(last_sync_at.into());
@@ -574,12 +575,12 @@ impl CloudStore {
         }
     }
 
-    pub async fn update_destination_run(&self, id: &str, last_run_at: &str, last_result: &str, status: &str) -> Result<()> {
+    pub async fn update_destination_run(&self, ws_id: &str, id: &str, last_run_at: &str, last_result: &str, status: &str) -> Result<()> {
         match self {
-            Self::Pg(pg) => pg.update_destination_run(id, last_run_at, last_result, status).await,
+            Self::Pg(pg) => pg.update_destination_run(ws_id, id, last_run_at, last_result, status).await,
             Self::Local(l) => {
                 let mut d = l.mem.lock().unwrap();
-                if let Some((_, dest)) = d.destinations.iter_mut().find(|(_, dest)| dest.id == id) {
+                if let Some((_, dest)) = d.destinations.iter_mut().find(|(w, dest)| w == ws_id && dest.id == id) {
                     dest.last_run_at = Some(last_run_at.into());
                     dest.last_result = Some(last_result.into());
                     dest.status = status.into();

@@ -209,7 +209,7 @@ pub async fn sync_workspace_source(
         Ok(a) => a,
         Err(e) => {
             let now = Utc::now().to_rfc3339();
-            let _ = store.update_source_sync(&src.id, src.file_count, src.quarantined_count, &now, "error").await;
+            let _ = store.update_source_sync(ws_id, &src.id, src.file_count, src.quarantined_count, &now, "error").await;
             return Err(e);
         }
     };
@@ -247,7 +247,7 @@ pub async fn sync_workspace_source(
             let quar_count = quar.len() as i64;
             let status = if quar_count > 0 { "warning" } else { "ok" };
             store
-                .update_source_sync(&src.id, files_scanned, quar_count, &now, status)
+                .update_source_sync(ws_id, &src.id, files_scanned, quar_count, &now, status)
                 .await?;
             if files_scanned > 0 {
                 let _ = store.record_usage(ws_id, "file_processed", files_scanned).await;
@@ -256,7 +256,7 @@ pub async fn sync_workspace_source(
         }
         Err(e) => {
             let _ = store
-                .update_source_sync(&src.id, src.file_count, src.quarantined_count, &now, "error")
+                .update_source_sync(ws_id, &src.id, src.file_count, src.quarantined_count, &now, "error")
                 .await;
             Err(e)
         }
@@ -358,7 +358,7 @@ pub async fn run_destination(
                 format!("{written} rows written")
             };
             let status = if quar > 0 { "warning" } else { "ok" };
-            store.update_destination_run(&dest.id, &now, &summary, status).await?;
+            store.update_destination_run(ws_id, &dest.id, &now, &summary, status).await?;
             let mut out = dest.clone();
             out.last_run_at = Some(now);
             out.last_result = Some(summary);
@@ -367,7 +367,7 @@ pub async fn run_destination(
         }
         Err(e) => {
             let summary = e.to_string();
-            store.update_destination_run(&dest.id, &now, &summary, "error").await?;
+            store.update_destination_run(ws_id, &dest.id, &now, &summary, "error").await?;
             Err(e)
         }
     }

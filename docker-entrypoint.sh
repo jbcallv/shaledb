@@ -1,6 +1,10 @@
 #!/usr/bin/env sh
 set -eu
 
+if [ "$#" -gt 0 ]; then
+  exec shale "$@"
+fi
+
 CACHE_DIR="${SHALE_CACHE_DIR:-/data}"
 mkdir -p "$CACHE_DIR"
 

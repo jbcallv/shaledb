@@ -6,6 +6,7 @@
 
 <p align="center">
   <a href="https://shaledb.com">Website</a> ·
+  <a href="https://dashboard.shaledb.com">Dashboard</a> ·
   <a href="https://docs.shaledb.com">Docs</a> ·
   <a href="media/demos">Demo Videos</a> ·
   <a href="https://eximotech.zohobookings.com/4939300000000042045">Book a call</a> ·
@@ -191,8 +192,9 @@ Benchmarked on Apple Silicon (`release` profile):
 ./target/release/shale mcp                                                  # Stdio MCP server for AI agents
 
 # VS Code / Cursor / Windsurf `.shql` syntax highlighting:
-ln -s "$PWD/editors/vscode-shaleql" ~/.vscode/extensions/shaleql      # VS Code
-ln -s "$PWD/editors/vscode-shaleql" ~/.cursor/extensions/shaleql      # Cursor
+code --install-extension JosephCall.shaleql                          # VS Code Marketplace
+ln -s "$PWD/editors/vscode-shaleql" ~/.vscode/extensions/shaleql      # Local symlink (VS Code)
+ln -s "$PWD/editors/vscode-shaleql" ~/.cursor/extensions/shaleql      # Local symlink (Cursor)
 
 # Or package a .vsix / publish to VS Code Marketplace:
 npx @vscode/vsce package --out shaleql.vsix && code --install-extension shaleql.vsix

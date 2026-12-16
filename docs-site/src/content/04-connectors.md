@@ -42,7 +42,7 @@ ORDER BY img.file ASC
 
 If `tesseract` is on `PATH` or `SHALE_OCR=vision` with `SHALE_LLM_KEY` is set, the `text` column automatically populates with OCR output.
 
-## Cloud Connectors (`gdrive://`, `dropbox://`, `https://`)
+## Cloud Connectors (`gdrive://`, `dropbox://`, `s3://`, `gs://`, `https://`)
 
 Remote files sync incrementally into `.shale_cache/remote/` using `ETag` / `md5Checksum` / `content_hash`:
 
@@ -55,7 +55,15 @@ EXTRACT { vendor: STRING, amount: CURRENCY }
 FROM source("dropbox:///finance/2026")
 EXTRACT { vendor: STRING, amount: CURRENCY }
 
--- Direct HTTP/HTTPS or presigned S3 URL
+-- Amazon S3 bucket/prefix (SigV4 + optional STS AssumeRole via Dashboard)
+FROM source("s3://acme-finance/invoices/2026")
+EXTRACT { vendor: STRING, amount: CURRENCY }
+
+-- Google Cloud Storage bucket/prefix
+FROM source("gs://acme-finance/invoices")
+EXTRACT { vendor: STRING, amount: CURRENCY }
+
+-- Direct HTTP/HTTPS or presigned URL
 FROM source("https://example.com/q4_report.csv")
 EXTRACT { region: STRING, revenue: CURRENCY }
 ```

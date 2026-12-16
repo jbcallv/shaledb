@@ -23,7 +23,7 @@ Returns server health and version:
 ```
 
 ### `GET /connectors`
-Reports active capabilities (`local`, `postgres`, `http`, `gdrive`, `dropbox`, `ocr`).
+Reports active capabilities (`local`, `postgres`, `http`, `gdrive`, `dropbox`, `gcs`, `s3`, `ocr`).
 
 ### `POST /inspect`
 Discovers matching files, sheet dimensions, `template_id` fingerprints, and the first 15 rows per sheet:
@@ -63,9 +63,15 @@ curl -s http://127.0.0.1:8080/query \
   }'
 ```
 
-Optional fields on `/inspect`, `/verify`, and `/query`:
+Optional fields on `/inspect`, `/schemas`, `/verify`, and `/query`:
+* `"workspace"`: isolates per-tenant caches under `.shale_cache/workspaces/<id>/`
 * `"gdrive_token"`: per-request Google Drive OAuth token
 * `"dropbox_token"`: per-request Dropbox access token
+* `"gcs_token"`: per-request Google Cloud Storage OAuth token
+* `"s3_auth"`: per-request `{ "access_key", "secret_key", "session_token", "region" }` credentials
+
+> [!TIP]
+> Want a UI for connecting Drive/Dropbox/S3/GCS, browsing quarantine, and scheduling Postgres syncs? Open [dashboard.shaledb.com](https://dashboard.shaledb.com) or run `shale cloud --local` against `dashboard/`.
 
 ## TypeScript / Backend API Client
 

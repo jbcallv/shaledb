@@ -12,9 +12,9 @@ ShaleDB compiles to a single native binary (`shale`) with zero Python or JVM run
 
 ## 1. Prerequisites
 
-* **Rust toolchain** (`1.85+`, edition `2024`)
+* **Rust toolchain** (`1.88+`, edition `2024`)
 * Optional: **Tesseract OCR** (`brew install tesseract` / `apt install tesseract-ocr`) if you want offline OCR text extraction on raster images
-* Optional: **Node.js 20+** if running the local SvelteKit Studio & Financial Dashboard
+* Optional: **Node.js 20+** if running the local SvelteKit Web Dashboard (`dashboard/`)
 
 ## 2. Build from Source
 
@@ -50,8 +50,11 @@ cargo test --workspace
 ./target/release/shale query 'FROM source("./data") MODE SEMANTIC EXTRACT * LIMIT 20' --format table
 ./target/release/shale query 'FROM source("./data/*.xlsx") EXTRACT { vendor: STRING, amount: CURRENCY }' --format json
 
-# Start persistent HTTP JSON server (used by Studio, Dashboard, and backend APIs)
+# Start persistent HTTP JSON server (used by local tooling and backend APIs)
 ./target/release/shale serve --addr 127.0.0.1:8080
+
+# Start the local Dashboard control-plane API (zero Postgres required)
+./target/release/shale cloud --local --addr 127.0.0.1:8787
 
 # Start stdio MCP server for AI agents
 ./target/release/shale mcp
@@ -59,14 +62,17 @@ cargo test --workspace
 
 ## 4. `.shql` Syntax Highlighting (VS Code / Cursor)
 
-Enable highlighting for `.shql` files locally or package as a `.vsix` extension:
+Install the **ShaleQL (`.shql`)** extension from the VS Code Marketplace or symlink locally:
 
 ```zsh
-# Symlink directly into VS Code or Cursor (restart editor once)
+# Install directly from the VS Code Marketplace (publisher: JosephCall)
+code --install-extension JosephCall.shaleql
+
+# Or symlink directly into VS Code / Cursor from the repo (restart editor once)
 ln -s "$PWD/editors/vscode-shaleql" ~/.vscode/extensions/shaleql
 ln -s "$PWD/editors/vscode-shaleql" ~/.cursor/extensions/shaleql
 
-# Optional: build a .vsix bundle or publish via Microsoft Azure DevOps PAT
+# Or package a .vsix locally
 cd editors/vscode-shaleql
 npx @vscode/vsce package
 ```
@@ -81,3 +87,6 @@ npx @vscode/vsce package
 | `SHALE_LLM_MODEL` | Model name for LLM synthesis / vision OCR | `gpt-4o-mini` |
 | `SHALE_GDRIVE_TOKEN` | Google Drive OAuth bearer token for `gdrive://` URIs | unset |
 | `SHALE_DROPBOX_TOKEN` | Dropbox access token for `dropbox://` URIs | unset |
+| `SHALE_GCS_TOKEN` | GCS OAuth bearer token for `gs://` URIs | unset |
+| `AWS_ACCESS_KEY_ID` | AWS access key / STS credentials for `s3://` URIs | unset |
+| `AWS_SECRET_ACCESS_KEY` | AWS secret key for `s3://` URIs | unset |

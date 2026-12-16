@@ -7,6 +7,7 @@
   let menuOpen = $state(false);
   const GITHUB = 'https://github.com/jbcallv/shaledb';
   const DOCS = 'https://docs.shaledb.com';
+  const DASHBOARD = 'https://dashboard.shaledb.com';
   const START = 'https://docs.shaledb.com/docs/installation';
 
   type Mode = 'strict' | 'explore' | 'quarantine';
@@ -58,10 +59,11 @@
         <a href="#teams">Use cases</a>
         <a href="#pricing">Pricing</a>
         <a href={DOCS}>Docs</a>
+        <a href={DASHBOARD}>Dashboard</a>
         <a href={GITHUB}>GitHub</a>
       </div>
       <div class="nav-r">
-        <a href={START} class="btn btn-sm">Get started</a>
+        <a href={DASHBOARD} class="btn btn-sm">Launch Cloud</a>
         <button type="button" class="burger" aria-label="Menu" aria-expanded={menuOpen} aria-controls="mnav" onclick={() => (menuOpen = !menuOpen)}>
           <svg viewBox="0 0 24 24" aria-hidden="true">{#if menuOpen}<path d="M6 6l12 12M18 6L6 18" />{:else}<path d="M4 7h16M4 12h16M4 17h16" />{/if}</svg>
         </button>
@@ -69,7 +71,7 @@
     </nav>
     {#if menuOpen}
       <div id="mnav" class="mnav">
-        {#each [['#how', 'How it works'], ['#teams', 'Use cases'], ['#pricing', 'Pricing'], [DOCS, 'Docs'], [GITHUB, 'GitHub']] as [href, label]}
+        {#each [['#how', 'How it works'], ['#teams', 'Use cases'], ['#pricing', 'Pricing'], [DOCS, 'Docs'], [DASHBOARD, 'Dashboard'], [GITHUB, 'GitHub']] as [href, label]}
           <a {href} onclick={() => (menuOpen = false)}>{label}</a>
         {/each}
       </div>
@@ -98,7 +100,7 @@
     <section class="formats wrap">
       <p class="eyebrow muted">Works with what you already have</p>
       <ul class="chips">
-        <li>Excel &amp; Google Sheets exports</li><li>PDF invoices &amp; statements</li><li>Word &amp; PowerPoint</li><li>CSV &amp; JSON</li><li>Scanned receipts &amp; photos</li><li>PostgreSQL</li><li>Google Drive</li><li>Dropbox</li>
+        <li>Excel &amp; Google Sheets exports</li><li>PDF invoices &amp; statements</li><li>Word &amp; PowerPoint</li><li>CSV &amp; JSON</li><li>Scanned receipts &amp; photos</li><li>PostgreSQL</li><li>Google Drive &amp; Dropbox</li><li>Amazon S3 &amp; GCS</li>
       </ul>
     </section>
 
@@ -251,17 +253,17 @@
           <a href={START} class="btn btn-ghost">Get started</a>
         </article>
         <article class="plan hot">
-          <p class="badge">Early access</p>
+          <p class="badge">Hosted</p>
           <h3>Shale Cloud</h3>
           <p class="price"><small>From</small> $99 <span>/ mo</span></p>
           <p class="pdesc">We host and run Shale for you. Nothing to install.</p>
           <ul>
             <li>Everything in Developer</li>
-            <li>One-click Google Drive, Dropbox &amp; S3 sync</li>
-            <li>Quarantine inbox &amp; Slack alerts on failed totals</li>
-            <li>Scheduled syncs into Postgres &amp; team audit logs</li>
+            <li>Google Drive, Dropbox, Amazon S3 &amp; GCS sync</li>
+            <li>Quarantine inbox &amp; one-click file re-run</li>
+            <li>Scheduled Postgres syncs &amp; cell-level provenance</li>
           </ul>
-          <a href={BOOK} target="_blank" rel="noopener noreferrer" class="btn">Join early access</a>
+          <a href={DASHBOARD} class="btn">Start Shale Cloud</a>
         </article>
         <article class="plan">
           <h3>Enterprise</h3>
@@ -296,7 +298,7 @@
   <footer class="foot">
     <div class="wrap foot-in">
       <div class="brand small"><Logo size={22} /> <span>shale<em>db</em></span> <small>© 2026</small></div>
-      <div class="flinks"><a href={DOCS}>Docs</a><a href="#pricing">Pricing</a><a href={GITHUB}>GitHub</a><a href={SALES}>sales@eximotech.com</a></div>
+      <div class="flinks"><a href={DOCS}>Docs</a><a href={DASHBOARD}>Dashboard</a><a href="#pricing">Pricing</a><a href={GITHUB}>GitHub</a><a href={SALES}>sales@eximotech.com</a></div>
     </div>
   </footer>
 </div>

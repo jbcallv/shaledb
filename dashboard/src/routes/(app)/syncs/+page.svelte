@@ -70,10 +70,19 @@
       pageError = (e as Error).message;
     }
   }
+
+  function parseReason(reason: string): { badge: string; detail: string } {
+    const cell = reason.match(/^(R\d+:C\d+)\s+(.+)$/i);
+    if (cell) return { badge: cell[1], detail: cell[2] };
+    const colon = reason.match(/^([A-Za-z][A-Za-z0-9_ ]{2,20}):\s+(.+)$/);
+    if (colon) return { badge: colon[1], detail: colon[2] };
+    return { badge: 'Check failed', detail: reason };
+  }
+
   const sched = { manual: 'Manual', hourly: 'Every hour', daily: 'Daily' };
 </script>
 
-<PageHeader title="Syncs & quarantine" sub="Files that fail a check are set aside here. Nothing bad reaches your database.">
+<PageHeader title="Syncs & quarantine" sub="Scheduled runs keep Postgres up to date. Any file that fails a check is held here instead of writing bad data.">
   {#snippet actions()}<button class="btn btn-ghost" onclick={runAll} disabled={runningAll}>{runningAll ? 'Running…' : 'Run all now'}</button>{/snippet}
 </PageHeader>
 
@@ -81,37 +90,55 @@
   {#if pageError}<p class="error-box">{pageError}</p>{/if}
   <div class="stats">
     <div class="card stat"><span class="dim">Files synced</span><strong>{summary?.files_synced.toLocaleString() ?? '–'}</strong><span class="dim small">across {summary?.source_count ?? 0} folders</span></div>
-    <div class="card stat"><span class="dim">Quarantined</span><strong class:warn={(summary?.quarantined ?? 0) > 0}>{summary?.quarantined ?? '–'}</strong><span class="dim small">{(summary?.quarantined ?? 0) > 0 ? 'need a look' : 'all clear'}</span></div>
-    <div class="card stat"><span class="dim">Last run</span><strong>{ago(summary?.last_run_at ?? null)}</strong><span class="dim small">{summary?.next_run_at ? `next ${new Date(summary.next_run_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'no schedule'}</span></div>
+    <div class="card stat"><span class="dim">Quarantined</span><strong class:warn={(summary?.quarantined ?? 0) > 0}>{summary?.quarantined ?? '–'}</strong><span class="dim small">{(summary?.quarantined ?? 0) > 0 ? 'held from Postgres until fixed' : 'all clear'}</span></div>
+    <div class="card stat"><span class="dim">Last run</span><strong>{ago(summary?.last_run_at ?? null)}</strong><span class="dim small">{summary?.next_run_at ? `next ${new Date(summary.next_run_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'manual schedule'}</span></div>
   </div>
 
   <section>
-    <h2 class="eyebrow">Quarantine</h2>
+    <div class="sec-head">
+      <div>
+        <h2 class="eyebrow">Quarantine</h2>
+        <p class="dim small">When a query runs in <strong>Quarantine</strong> mode, good files still succeed while broken cells or mismatched totals are set aside here.</p>
+      </div>
+    </div>
     <div class="card table-wrap">
-      <table class="t">
-        <thead><tr><th scope="col">File</th><th scope="col">Source</th><th scope="col">Problem</th><th scope="col">Seen</th><th scope="col" class="r">Action</th></tr></thead>
+      <table class="t q-table">
+        <thead><tr><th scope="col">File</th><th scope="col">Why it was blocked</th><th scope="col">Seen</th><th scope="col" class="r">Action</th></tr></thead>
         <tbody>
           {#each quarantine as q}
+            {@const parsed = parseReason(q.reason)}
             <tr>
-              <td class="mono small">{q.file}</td>
-              <td class="mono dim xs">{q.source_uri}</td>
-              <td class="mono xs problem">{q.reason}{#if notes[q.id]}<span class="note">{notes[q.id]}</span>{/if}</td>
-              <td class="dim">{ago(q.seen_at)}</td>
-              <td class="r"><button class="btn btn-ghost btn-sm" onclick={() => rerun(q)} disabled={busy[q.id]}>{busy[q.id] ? 'Running…' : 'Re-run'}</button></td>
+              <td class="file-col">
+                <span class="mono small">{q.file}</span>
+                <span class="mono dim xs sub-uri" title={q.source_uri}>{q.source_uri}</span>
+              </td>
+              <td class="reason-col">
+                <div class="reason-line">
+                  <span class="pill warning mono xs">{parsed.badge}</span>
+                  <span class="small detail">{parsed.detail}</span>
+                </div>
+                {#if notes[q.id]}<span class="note xs">{notes[q.id]}</span>{/if}
+              </td>
+              <td class="dim small nowrap">{ago(q.seen_at)}</td>
+              <td class="r nowrap"><button class="btn btn-ghost btn-sm" onclick={() => rerun(q)} disabled={busy[q.id]}>{busy[q.id] ? 'Checking…' : 'Re-check'}</button></td>
             </tr>
           {:else}
-            <tr><td colspan="5" class="empty">Nothing in quarantine. Every file passed its checks.</td></tr>
+            <tr><td colspan="4" class="empty">Nothing in quarantine. Every checked file passed.</td></tr>
           {/each}
         </tbody>
       </table>
     </div>
-    <p class="dim xs">Fix the file at its source (or edit the query), then Re-run. Files that pass are synced right away.</p>
   </section>
 
   <section>
-    <h2 class="eyebrow">Destinations</h2>
+    <div class="sec-head">
+      <div>
+        <h2 class="eyebrow">Destinations</h2>
+        <p class="dim small">Saved queries that write verified rows to your Postgres tables on a schedule.</p>
+      </div>
+    </div>
     <div class="card table-wrap">
-      <table class="t">
+      <table class="t d-table">
         <thead><tr><th scope="col">Destination</th><th scope="col">Query</th><th scope="col">Mode</th><th scope="col">Last run</th><th scope="col">Schedule</th><th scope="col">Status</th><th scope="col"><span class="sr">Actions</span></th></tr></thead>
         <tbody>
           {#each destinations as d}
@@ -119,9 +146,9 @@
               <td class="mono small">{d.label}</td>
               <td class="dim">{d.saved_query_name}</td>
               <td class="mono dim small">{d.mode}</td>
-              <td class="dim">{ago(d.last_run_at)}{#if d.last_result}{' · '}{d.last_result}{/if}</td>
-              <td class="dim">{sched[d.schedule]}</td>
-              <td><span class="pill {d.status}">{d.status === 'ok' ? 'OK' : d.status === 'warning' ? 'Skipped files' : 'Failed'}</span></td>
+              <td class="dim small">{ago(d.last_run_at)}{#if d.last_result}{' · '}{d.last_result}{/if}</td>
+              <td class="dim small">{sched[d.schedule]}</td>
+              <td><span class="pill {d.status}">{d.status === 'ok' ? 'OK' : d.status === 'warning' ? 'Partial (quarantined)' : 'Failed'}</span></td>
               <td class="r nowrap"><button class="btn btn-ghost btn-sm" onclick={() => runDest(d)} disabled={busy[d.id]}>{busy[d.id] ? 'Running…' : 'Run'}</button> <button class="btn btn-ghost btn-sm subtle" onclick={() => removeDest(d)}>Remove</button></td>
             </tr>
           {:else}
@@ -140,11 +167,17 @@
   .stat strong { font-family: var(--display); font-size: 30px; letter-spacing: -0.03em; }
   .warn { color: var(--accent); }
   section { display: flex; flex-direction: column; gap: 12px; }
-  .t { min-width: 760px; }
+  .sec-head p { margin-top: 4px; }
+  .q-table { min-width: 620px; }
+  .d-table { min-width: 720px; }
+  .file-col { max-width: 260px; }
+  .sub-uri { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
+  .reason-col { min-width: 240px; }
+  .reason-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .detail { color: var(--body); }
   .small { font-size: 13px; }
   .xs { font-size: 12px; }
-  .problem { color: var(--accent); }
-  .note { display: block; margin-top: 4px; color: var(--muted); font-family: var(--sans); }
+  .note { display: block; margin-top: 6px; color: var(--accent); }
   .subtle { color: var(--dim); border-color: transparent; }
   .nowrap { white-space: nowrap; }
   @media (max-width: 700px) { .body { padding: 16px; } }

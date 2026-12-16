@@ -53,13 +53,39 @@ function highlight(q) {
     .replace(/\b(STRING|CURRENCY|INT|FLOAT|DATE|BOOL)\b/g, '<span class="ty">$1</span>');
 }
 
-function queryPanel(el, meta, title = 'The ShaleQL behind this page') {
+function histogram(xs, edges) {
+  const bins = edges.map((lo, i) => ({
+    from: lo,
+    to: i + 1 < edges.length ? edges[i + 1] : null,
+    count: 0
+  }));
+  for (const x of xs) {
+    if (x == null) continue;
+    for (let i = bins.length - 1; i >= 0; i--) {
+      if (x >= bins[i].from) {
+        bins[i].count++;
+        break;
+      }
+    }
+  }
+  return bins;
+}
+
+function queryPanel(el, meta, title = 'The ShaleQL behind this page', rows = null) {
   const q = meta.quarantined?.length ? `<span>${meta.quarantined.length} quarantined</span>` : '';
+  let sampleHtml = '';
+  if (Array.isArray(rows) && rows.length) {
+    const sample = rows.slice(0, 20);
+    const cols = Object.keys(sample[0]);
+    sampleHtml = `<details style="margin-top:8px"><summary class="small dim">Query output rows (${num(rows.length)} total, first ${sample.length} shown)</summary>
+      <div class="scroll" style="margin-top:8px"><table class="t"><thead><tr>${cols.map((c) => `<th>${esc(c)}</th>`).join('')}</tr></thead>
+      <tbody>${sample.map((r) => `<tr>${cols.map((c) => `<td>${esc(r[c])}</td>`).join('')}</tr>`).join('')}</tbody></table></div></details>`;
+  }
   $(el).innerHTML = `<summary>${title}
       <span class="badges"><span class="hot">${meta.engine_ms} ms engine</span><span>${meta.roundtrip_ms} ms round trip</span>
       <span>${meta.files_scanned} file${meta.files_scanned === 1 ? '' : 's'}</span><span>${num(meta.rows)} rows</span>
       <span>${meta.cache_hits ? 'warm cache' : 'cold read'}</span>${q}</span></summary>
-    <pre class="code">${highlight(meta.shaleql)}</pre>`;
+    <pre class="code">${highlight(meta.shaleql)}</pre>${sampleHtml}`;
 }
 
 function rowsTable(el, cols, rows) {
@@ -82,21 +108,31 @@ const panels = {
       ['Query time', `${d.meta.engine_ms} ms`, 'timing']
     ]);
     insights('#revenue-insights', d.insights);
+    const years = [2000, 2001, 2002];
+    const totalsByYear = years.map((y) => ({
+      year: y,
+      revenue: d.rows.reduce((s, r) => s + (r[`rev_${y}`] > 0 ? r[`rev_${y}`] : 0), 0)
+    }));
+    const growthPts = d.rows
+      .filter((r) => r.rev_2001 > 0 && r.rev_2002 > 0)
+      .map((r) => ({ x: r.rev_2001, y: (r.rev_2002 / r.rev_2001 - 1) * 100, firm: r.firm }));
+    const growthHist = histogram(growthPts.map((p) => p.y), [-100, -50, -25, -10, 0, 10, 25, 50, 100]);
+
     chart('revenue-years', {
       type: 'bar',
-      data: { labels: d.totals_by_year.map((x) => x.year), datasets: [{ data: d.totals_by_year.map((x) => x.revenue), backgroundColor: ACCENT, borderRadius: 6 }] },
+      data: { labels: totalsByYear.map((x) => x.year), datasets: [{ data: totalsByYear.map((x) => x.revenue), backgroundColor: ACCENT, borderRadius: 6 }] },
       options: { scales: { y: { ticks: { callback: (v) => '$' + v / 1e6 + 'M' } } } }
     });
     chart('revenue-hist', {
       type: 'bar',
       data: {
-        labels: d.growth_histogram.map((b) => (b.to == null ? `≥${b.from}%` : `${b.from}…${b.to}%`)),
-        datasets: [{ data: d.growth_histogram.map((b) => b.count), backgroundColor: d.growth_histogram.map((b) => (b.from < 0 ? '#5a3b2a' : ACCENT)), borderRadius: 6 }]
+        labels: growthHist.map((b) => (b.to == null ? `≥${b.from}%` : `${b.from}…${b.to}%`)),
+        datasets: [{ data: growthHist.map((b) => b.count), backgroundColor: growthHist.map((b) => (b.from < 0 ? '#5a3b2a' : ACCENT)), borderRadius: 6 }]
       }
     });
     chart('revenue-scatter', {
       type: 'scatter',
-      data: { datasets: [{ data: d.scatter.map((p) => ({ x: p.x, y: Math.max(-100, Math.min(p.y, 300)), firm: p.firm })), backgroundColor: ACCENT_SOFT, borderColor: ACCENT }] },
+      data: { datasets: [{ data: growthPts.map((p) => ({ x: p.x, y: Math.max(-100, Math.min(p.y, 300)), firm: p.firm })), backgroundColor: ACCENT_SOFT, borderColor: ACCENT }] },
       options: {
         scales: { x: { type: 'logarithmic', title: { display: true, text: '2001 revenue (log)' }, ticks: { callback: (v) => '$' + Number(v).toLocaleString() } }, y: { title: { display: true, text: 'growth %' } } },
         plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.raw.firm}: ${pct(c.raw.y)}` } } }
@@ -105,7 +141,7 @@ const panels = {
     const cols = [['Firm', (r) => esc(r.firm)], ['2001', (r) => money(r.rev_2001), 1], ['2002', (r) => money(r.rev_2002), 1], ['Change', (r) => `<span class="${r.growth_pct >= 0 ? 'up' : 'down'}">${pct(r.growth_pct)}</span>`, 1]];
     rowsTable('#revenue-up', cols, d.movers_up);
     rowsTable('#revenue-down', cols, d.movers_down);
-    queryPanel('#revenue-query', d.meta);
+    queryPanel('#revenue-query', d.meta, 'The ShaleQL behind this page', d.rows);
   },
 
   async disbursements() {
@@ -117,9 +153,22 @@ const panels = {
       ['Query time', `${d.meta.engine_ms} ms`, 'timing']
     ]);
     insights('#disb-insights', d.insights);
+
+    const monthlyMap = {};
+    const dayNames = ['Sun', 'Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat'];
+    const weekdayMap = { Mon: 0, Tue: 0, Wed: 0, Thu: 0, Fri: 0, Sat: 0, Sun: 0 };
+    for (const r of d.rows) {
+      const m = String(r.date).slice(0, 7);
+      monthlyMap[m] = (monthlyMap[m] || 0) + r.amount;
+      const day = dayNames[new Date(`${r.date}T00:00:00Z`).getUTCDay()];
+      if (day) weekdayMap[day] += r.amount;
+    }
+    const monthly = Object.keys(monthlyMap).sort().map((m) => ({ month: m, total: monthlyMap[m] }));
+    const weekday = ['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((day) => ({ day, total: weekdayMap[day] }));
+
     chart('disb-monthly', {
       type: 'line',
-      data: { labels: d.monthly.map((m) => m.month), datasets: [{ data: d.monthly.map((m) => m.total), borderColor: ACCENT, backgroundColor: 'rgba(240,163,94,0.12)', fill: true, tension: 0.3, pointRadius: 2 }] },
+      data: { labels: monthly.map((m) => m.month), datasets: [{ data: monthly.map((m) => m.total), borderColor: ACCENT, backgroundColor: 'rgba(240,163,94,0.12)', fill: true, tension: 0.3, pointRadius: 2 }] },
       options: { scales: { y: { ticks: { callback: (v) => '$' + Number(v).toLocaleString() } } } }
     });
     const digits = [1, 2, 3, 4, 5, 6, 7, 8, 9];
@@ -136,11 +185,11 @@ const panels = {
     });
     chart('disb-weekday', {
       type: 'bar',
-      data: { labels: d.weekday.map((w) => w.day), datasets: [{ data: d.weekday.map((w) => w.total), backgroundColor: ACCENT, borderRadius: 6 }] },
+      data: { labels: weekday.map((w) => w.day), datasets: [{ data: weekday.map((w) => w.total), backgroundColor: ACCENT, borderRadius: 6 }] },
       options: { scales: { y: { ticks: { callback: (v) => '$' + Number(v).toLocaleString() } } } }
     });
     rowsTable('#disb-outliers', [['Date', (r) => r.date], ['Memo', (r) => esc(r.memo)], ['Amount', (r) => money(r.amount, 2), 1], ['Found at', (r) => `<span class="src">${esc(r.source)}</span>`]], d.outliers);
-    queryPanel('#disbursements-query', d.meta);
+    queryPanel('#disbursements-query', d.meta, 'The ShaleQL behind this page', d.rows);
   },
 
   async training() {
@@ -152,20 +201,21 @@ const panels = {
       ['Query time', `${d.meta.engine_ms} ms`, 'timing']
     ]);
     insights('#train-insights', d.insights);
+    const rateHist = histogram(d.rows.map((r) => r.savings_rate), [0, 30, 40, 50, 60, 70]);
     chart('train-hist', {
       type: 'bar',
-      data: { labels: d.rate_histogram.map((b) => (b.to == null ? `≥${b.from}%` : `${b.from}–${b.to}%`)), datasets: [{ data: d.rate_histogram.map((b) => b.count), backgroundColor: ACCENT, borderRadius: 6 }] }
+      data: { labels: rateHist.map((b) => (b.to == null ? `≥${b.from}%` : `${b.from}–${b.to}%`)), datasets: [{ data: rateHist.map((b) => b.count), backgroundColor: ACCENT, borderRadius: 6 }] }
     });
     chart('train-scatter', {
       type: 'scatter',
-      data: { datasets: [{ data: d.scatter.map((p) => ({ x: Math.max(p.x, 1), y: p.y, company: p.company })), backgroundColor: ACCENT_SOFT, borderColor: ACCENT }] },
+      data: { datasets: [{ data: d.rows.map((r) => ({ x: Math.max(r.class_participants || 0, 1), y: r.savings_rate, company: r.company_name })), backgroundColor: ACCENT_SOFT, borderColor: ACCENT }] },
       options: {
         scales: { x: { type: 'logarithmic', title: { display: true, text: 'people trained (log)' } }, y: { title: { display: true, text: 'savings rate %' } } },
         plugins: { legend: { display: false }, tooltip: { callbacks: { label: (c) => `${c.raw.company}: ${c.raw.y.toFixed(0)}%` } } }
       }
     });
     rowsTable('#train-top', [['Employer', (r) => esc(r.company)], ['People', (r) => num(r.participants), 1], ['Saved', (r) => money(r.saved), 1], ['Rate', (r) => r.rate + '%', 1]], d.top_savers);
-    queryPanel('#training-query', d.meta);
+    queryPanel('#training-query', d.meta, 'The ShaleQL behind this page', d.rows);
   },
 
   async quality() {

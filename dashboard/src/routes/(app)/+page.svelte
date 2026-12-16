@@ -37,7 +37,27 @@
   const mode = $derived<Mode>(
     (text.match(/^\s*MODE\s+(STRICT|SEMANTIC|QUARANTINE)/im)?.[1]?.toUpperCase() as Mode) ?? 'STRICT'
   );
+  const modeHelp: Record<Mode, string> = {
+    STRICT: 'Strict mode: stops and reports exact row/column errors if any cell or total check fails.',
+    SEMANTIC: 'Explore mode: best for messy mixed folders — skips non-matching sheets and unparseable cells cleanly.',
+    QUARANTINE: 'Quarantine mode: extracts all valid files and isolates broken files into Syncs → Quarantine.'
+  };
   const hasProvenance = $derived(/\bWITH\s+PROVENANCE\b/i.test(text));
+
+  function applyRecipe(kind: 'auto' | 'quarantine' | 'agg' | 'prov') {
+    const uri = toolUri || extractFirstSource(text) || sources[0]?.uri || '';
+    if (kind === 'auto') {
+      text = `FROM source("${uri}")\nMODE SEMANTIC\nEXTRACT *\nLIMIT 100`;
+    } else if (kind === 'quarantine') {
+      text = `FROM source("${uri}")\nMODE QUARANTINE\nEXTRACT { vendor: STRING, date: DATE?, amount: CURRENCY }\nLIMIT 100`;
+    } else if (kind === 'agg') {
+      text = `FROM source("${uri}") AS src\nMODE STRICT\nEXTRACT { vendor: STRING, amount: CURRENCY }\nAGGREGATE SUM(src.amount) AS total, COUNT(*) AS items BY src.vendor\nORDER BY total DESC`;
+    } else {
+      text = `FROM source("${uri}")\nMODE STRICT\nEXTRACT { vendor: STRING, amount: CURRENCY }\nWITH PROVENANCE\nLIMIT 50`;
+    }
+    toolTab = 'query';
+    editor?.focus();
+  }
 
   onMount(async () => {
     try {
@@ -260,7 +280,13 @@
           <input class="name mono" bind:value={name} aria-label="Query name" />
           <div class="seg" role="tablist" aria-label="Workbench view">
             {#each toolTabs as [t, label]}
-              <button role="tab" aria-selected={toolTab === t} class:on={toolTab === t} onclick={() => { if (t !== 'query' && !toolUri) toolUri = extractFirstSource(text); toolTab = t; }}>{label}</button>
+              <button
+                role="tab"
+                aria-selected={toolTab === t}
+                class:on={toolTab === t}
+                title={t === 'query' ? 'Write & run ShaleQL' : t === 'schemas' ? 'Visually detect & build EXTRACT schemas' : t === 'inspect' ? 'Preview raw sheet grids before querying' : 'Verify strict col:TYPE rules'}
+                onclick={() => { if (t !== 'query' && !toolUri) toolUri = extractFirstSource(text); toolTab = t; }}
+              >{label}</button>
             {/each}
           </div>
         </div>
@@ -268,11 +294,11 @@
           <div class="bar-r">
             <div class="seg" role="tablist" aria-label="Mode">
               {#each modeLabels as [m, label]}
-                <button role="tab" aria-selected={mode === m} class:on={mode === m} onclick={() => setMode(m)}>{label}</button>
+                <button role="tab" aria-selected={mode === m} class:on={mode === m} title={modeHelp[m]} onclick={() => setMode(m)}>{label}</button>
               {/each}
             </div>
-            <button class="btn btn-ghost btn-sm" class:prov-on={hasProvenance} onclick={toggleProvenance} title="Include file/row _provenance column">Provenance</button>
-            <button class="btn btn-ghost btn-sm" onclick={downloadShql} title="Download .shql script">.shql</button>
+            <button class="btn btn-ghost btn-sm" class:prov-on={hasProvenance} onclick={toggleProvenance} title="Include _provenance column showing exact file, sheet, and row">Provenance</button>
+            <button class="btn btn-ghost btn-sm" onclick={downloadShql} title="Download as runnable .shql script">.shql</button>
             <button class="btn btn-ghost btn-sm" onclick={save} disabled={saving}>{saving ? 'Saving…' : (savedMsg || 'Save')}</button>
             <button class="btn" onclick={run} disabled={running}>{running ? 'Running…' : 'Run'} <span class="mono kbd">⌘↵</span></button>
           </div>
@@ -280,8 +306,25 @@
       </div>
 
       {#if toolTab === 'query'}
+        <div class="helper-strip">
+          <span class="dim xs">{modeHelp[mode]}</span>
+          <div class="recipes">
+            <span class="dim xs">Templates:</span>
+            <button type="button" class="chip" onclick={() => applyRecipe('auto')}>Explore *</button>
+            <button type="button" class="chip" onclick={() => applyRecipe('quarantine')}>Quarantine</button>
+            <button type="button" class="chip" onclick={() => applyRecipe('agg')}>Aggregate</button>
+            <button type="button" class="chip" onclick={() => applyRecipe('prov')}>Provenance</button>
+          </div>
+        </div>
         <label class="sr" for="q">ShaleQL query</label>
-        <ShaleEditor id="q" bind:this={editor} bind:value={text} onrun={run} />
+        <ShaleEditor
+          id="q"
+          bind:this={editor}
+          bind:value={text}
+          {sources}
+          extraCols={schemaFields.map((f) => f.name)}
+          onrun={run}
+        />
       {:else}
         <SourceTools
           tab={toolTab}
@@ -399,10 +442,14 @@
   .small { font-size: 13px; }
   .xs { font-size: 12px; }
   .work { flex: 999 1 520px; min-width: 0; display: flex; flex-direction: column; gap: 16px; }
-  .editor, .results { overflow: hidden; }
-  .editor { transition: border-color 0.15s ease; }
+  .editor { overflow: visible; transition: border-color 0.15s ease; }
+  .results { overflow: hidden; }
   .editor:focus-within { border-color: rgba(240, 163, 94, 0.5); }
-  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface); border-radius: 14px 14px 0 0; }
+  .helper-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 16px; border-bottom: 1px solid var(--border); background: var(--raised); }
+  .recipes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+  .chip { border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 999px; padding: 2px 9px; font: 500 11px var(--sans); cursor: pointer; }
+  .chip:hover { border-color: rgba(240, 163, 94, 0.5); color: var(--accent); }
   .bar-l, .bar-r { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .name { background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 5px 8px; margin-left: -4px; color: var(--text); font-size: 13px; outline: none; min-width: 0; width: 170px; transition: border-color 0.12s ease, background-color 0.12s ease; }
   .name:hover { background: var(--raised); }

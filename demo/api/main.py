@@ -121,12 +121,10 @@ def revenue():
             "median_growth": _r(s.get("median")),
             "share_shrinking": _r(share_down),
         },
-        "totals_by_year": [{"year": y, "revenue": totals[y], "firms_reporting": reported[y]} for y in totals],
-        "growth_histogram": stats.histogram(g, [-100, -50, -25, -10, 0, 10, 25, 50, 100]),
         "growth_summary": s,
         "movers_up": movers_up,
         "movers_down": movers_down,
-        "scatter": [{"x": x["rev_2001"], "y": x["growth_pct"], "firm": x["firm"]} for x in growth],
+        "rows": rows,
     }
 
 
@@ -210,12 +208,21 @@ def disbursements():
             "median": s.get("median"),
             "outliers": len(outliers),
         },
-        "monthly": [{"month": k, **v} for k, v in sorted(monthly.items())],
-        "weekday": [{"day": d, "total": weekday.get(d, 0)} for d in ("Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun")],
         "summary": s,
         "outliers": outliers[:10],
         "benford": bf,
         "duplicates": dupes,
+        "rows": [
+            {
+                "date": c["date"],
+                "amount": c["amount"],
+                "check_no": c.get("check_no"),
+                "recipient": c.get("recipient"),
+                "explanation": c.get("explanation"),
+                "_provenance": c["_provenance"],
+            }
+            for c in checks
+        ],
     }
 
 
@@ -270,9 +277,8 @@ def training():
              "participants": r.get("class_participants"), "source": r["_provenance"]}
             for r in top
         ],
-        "rate_histogram": stats.histogram(rates, [0, 30, 40, 50, 60, 70]),
-        "scatter": [{"x": r.get("class_participants") or 0, "y": r["savings_rate"], "company": r["company_name"]} for r in rows],
         "mismatches": mismatches,
+        "rows": rows,
     }
 
 

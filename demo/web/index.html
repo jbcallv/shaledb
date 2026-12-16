@@ -30,7 +30,7 @@
     <section class="hero">
       <p class="eyebrow">No ETL · no database · no import step</p>
       <h1>These dashboards read raw spreadsheets.</h1>
-      <p class="lede">Every number below comes from messy <span class="mono">.xls</span> files in <span class="mono">./data</span>, queried in place with ShaleQL. The engine learns each layout once, checks the values, and answers in milliseconds. Drop your own files into <span class="mono">data/inbox</span> and open the <b>Your files</b> tab.</p>
+      <p class="lede">Every number below comes from messy <span class="mono">.xls</span> files in <span class="mono">./data</span>, queried in place with ShaleQL. The engine learns each layout once, checks the values, and answers in milliseconds. <span data-local="Clone the repo to point it at your own files.">Drop your own files into <span class="mono">data/inbox</span> and open the <b>Your files</b> tab.</span></p>
     </section>
 
     <nav class="tabs" role="tablist" aria-label="Datasets">
@@ -107,7 +107,7 @@
     <!-- FILES -->
     <section id="tab-files" class="panel" role="tabpanel" hidden>
       <div class="panel-head">
-        <div><h2>Your files</h2><p class="dim">Everything in <span class="mono">./data</span>. Add files to <span class="mono">data/inbox</span> and refresh: they're queryable immediately.</p></div>
+        <div><h2>Your files</h2><p class="dim">Everything in <span class="mono">./data</span>. <span data-local="Clone the repo and drop files into data/inbox to query your own.">Add files to <span class="mono">data/inbox</span> and refresh: they're queryable immediately.</span></p></div>
         <button class="btn ghost" id="files-refresh">Refresh</button>
       </div>
       <div class="files-layout">

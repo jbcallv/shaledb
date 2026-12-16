@@ -15,3 +15,6 @@ examples/
 test_data/
 out/
 Cargo.lock
+**/.shale_cache/
+**/.venv/
+**/__pycache__/

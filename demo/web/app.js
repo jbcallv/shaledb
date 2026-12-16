@@ -242,6 +242,7 @@ async function status() {
     $('#engine').className = `pill ${ok ? 'ok' : 'off'}`;
     $('#engine').textContent = ok ? `Engine ${h.engine.version} up` : 'Engine down';
     $('#lake').textContent = `${h.files} files · ${(h.bytes / 1e6).toFixed(1)} MB`;
+    if (h.public) document.querySelectorAll('[data-local]').forEach((el) => { el.textContent = el.dataset.local; });
   } catch {
     $('#engine').textContent = 'API down';
   }

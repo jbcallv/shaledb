@@ -80,6 +80,15 @@ def my_report():
 The engine does the reading, typing and validation. Python only does math the engine's
 `AGGREGATE` doesn't cover (median, percentiles, correlation), in `api/stats.py`.
 
+## Host it
+
+`demo/Dockerfile` builds the engine and packs the API, page and sample files into one container.
+Build it from the repo root: `docker build -f demo/Dockerfile -t shale-demo .`
+
+The container sets `PUBLIC_DEMO=1`, which locks the playground to `./data/`, blocks `INTO` and
+rate-limits queries. On Render: new Web Service, runtime Docker, Dockerfile path `./demo/Dockerfile`,
+docker context `.`.
+
 ## Layout
 
 ```

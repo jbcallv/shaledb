@@ -9,12 +9,14 @@ on the verified rows. Drop new files into ../data/inbox and explore them at
 from __future__ import annotations
 
 import math
+import os
+import re
 import time
 from collections import defaultdict
 from datetime import date
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Query
+from fastapi import FastAPI, HTTPException, Query, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -50,6 +52,7 @@ def health():
         "engine": shale.health(),
         "files": len(files),
         "bytes": sum(p.stat().st_size for p in files),
+        "public": PUBLIC,
     }
 
 
@@ -331,9 +334,37 @@ class QueryIn(BaseModel):
     query: str
 
 
+# Hosted mode (PUBLIC_DEMO=1): the playground may only read the bundled sample
+# files, may not write anywhere, and is rate limited per client.
+PUBLIC = os.environ.get("PUBLIC_DEMO") == "1"
+_SOURCE = re.compile(r"""source\s*\(\s*(["'])(.*?)\1""", re.I)
+_hits: dict[str, list[float]] = defaultdict(list)
+
+
+def _guard(query: str, request: Request) -> None:
+    if len(query) > 4000:
+        raise HTTPException(400, "Query too long for the hosted demo.")
+    if re.search(r"\bINTO\b", query, re.I):
+        raise HTTPException(400, "INTO is disabled on the hosted demo. Clone the repo to write output.")
+    paths = [m.group(2) for m in _SOURCE.finditer(query)]
+    if "source" in query.lower() and not paths:
+        raise HTTPException(400, "Use source(\"./data/...\") with a quoted path.")
+    for path in paths:
+        if not path.startswith("./data/") or ".." in path or "~" in path:
+            raise HTTPException(400, "The hosted demo can only read ./data/. Clone the repo to query your own files.")
+    ip = (request.headers.get("x-forwarded-for") or (request.client.host if request.client else "?")).split(",")[0].strip()
+    now = time.time()
+    recent = [t for t in _hits[ip] if now - t < 60]
+    if len(recent) >= 20:
+        raise HTTPException(429, "Slow down: 20 playground queries per minute.")
+    _hits[ip] = recent + [now]
+
+
 @app.post("/api/query")
-def run_query(body: QueryIn):
-    """Playground: run any ShaleQL against ./data. This app only listens on 127.0.0.1."""
+def run_query(body: QueryIn, request: Request):
+    """Playground: run ShaleQL against ./data."""
+    if PUBLIC:
+        _guard(body.query, request)
     res = shale.run(body.query)
     return {"meta": res.meta(), "columns": res.columns, "rows": res.rows[:1000]}
 

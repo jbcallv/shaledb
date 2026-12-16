@@ -13,6 +13,14 @@
   <a href="AGENTS.md">Agent Spec</a>
 </p>
 
+<p align="center">
+  <a href="https://pypi.org/project/shaledb/"><img src="https://img.shields.io/pypi/v/shaledb?style=flat&logo=pypi&logoColor=white&label=PyPI&color=F0A35E" alt="PyPI" /></a>
+  <a href="https://github.com/jbcallv/shaledb/releases"><img src="https://img.shields.io/github/v/release/jbcallv/shaledb?style=flat&logo=github&label=Release&color=1f2937" alt="GitHub Release" /></a>
+  <a href="https://github.com/jbcallv/shaledb/actions/workflows/ci.yml"><img src="https://img.shields.io/github/actions/workflow/status/jbcallv/shaledb/ci.yml?branch=main&style=flat&logo=githubactions&logoColor=white&label=CI" alt="CI Status" /></a>
+  <a href="https://github.com/jbcallv/shaledb/pkgs/container/shaledb"><img src="https://img.shields.io/badge/docker-ghcr.io-1f2937?style=flat&logo=docker&logoColor=white" alt="Docker Image" /></a>
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-2563EB?style=flat" alt="Apache-2.0 License" /></a>
+</p>
+
 ---
 
 # ShaleDB

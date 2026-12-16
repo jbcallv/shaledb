@@ -91,6 +91,15 @@ cargo build --release --bin shale
 ./target/release/shale mcp
 ```
 
+### Editor Syntax Highlighting (`.shql`)
+Enable highlighting for `.shql` files in VS Code, Cursor, or Windsurf in one step:
+
+```zsh
+ln -s "$PWD/editors/vscode-shaleql" ~/.vscode/extensions/shaleql   # VS Code
+ln -s "$PWD/editors/vscode-shaleql" ~/.cursor/extensions/shaleql   # Cursor
+```
+Or build a `.vsix` package with `cd editors/vscode-shaleql && npx @vscode/vsce package`.
+
 ### Environment Configuration
 * `SHALE_OCR`: `auto` (default), `tesseract`, `vision`, `cmd:<binary>`, or `none`
 * `SHALE_LLM_KEY`, `SHALE_LLM_URL`, `SHALE_LLM_MODEL`: Optional OpenAI-compatible endpoint for `LlmSynthesizer` or `vision` OCR.

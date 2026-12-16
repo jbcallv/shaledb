@@ -188,8 +188,12 @@ Benchmarked on Apple Silicon (`release` profile):
 ./target/release/shale serve --addr 127.0.0.1:8080                          # HTTP JSON API (/health, /schemas, /inspect, /verify, /query)
 ./target/release/shale mcp                                                  # Stdio MCP server for AI agents
 
-# VS Code / Cursor .shql syntax highlighting extension:
-ln -s "$PWD/editors/vscode-shaleql" ~/.vscode/extensions/shaleql
+# VS Code / Cursor / Windsurf `.shql` syntax highlighting:
+ln -s "$PWD/editors/vscode-shaleql" ~/.vscode/extensions/shaleql      # VS Code
+ln -s "$PWD/editors/vscode-shaleql" ~/.cursor/extensions/shaleql      # Cursor
+
+# Or package a .vsix / publish to VS Code Marketplace:
+npx @vscode/vsce package --out shaleql.vsix && code --install-extension shaleql.vsix
 
 cargo clippy --workspace --all-targets -- -D warnings
 cargo test --workspace

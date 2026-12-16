@@ -45,7 +45,8 @@ cargo test --workspace
 # Verify schema mapping and TotalCheck conservation proofs
 ./target/release/shale verify "./data/*.xlsx" --schema "vendor:STRING,amount:CURRENCY"
 
-# Run a ShaleQL query (table | json | csv) or schema-less EXTRACT *
+# Run a ShaleQL query (table | json | csv), a .shql script, or schema-less EXTRACT *
+./target/release/shale run examples/reconcile_invoices.shql --format table
 ./target/release/shale query 'FROM source("./data") MODE SEMANTIC EXTRACT * LIMIT 20' --format table
 ./target/release/shale query 'FROM source("./data/*.xlsx") EXTRACT { vendor: STRING, amount: CURRENCY }' --format json
 
@@ -56,7 +57,21 @@ cargo test --workspace
 ./target/release/shale mcp
 ```
 
-## 4. Environment Variables
+## 4. `.shql` Syntax Highlighting (VS Code / Cursor)
+
+Enable highlighting for `.shql` files locally or package as a `.vsix` extension:
+
+```zsh
+# Symlink directly into VS Code or Cursor (restart editor once)
+ln -s "$PWD/editors/vscode-shaleql" ~/.vscode/extensions/shaleql
+ln -s "$PWD/editors/vscode-shaleql" ~/.cursor/extensions/shaleql
+
+# Optional: build a .vsix bundle or publish via Microsoft Azure DevOps PAT
+cd editors/vscode-shaleql
+npx @vscode/vsce package
+```
+
+## 5. Environment Variables
 
 | Variable | Purpose | Default |
 | :--- | :--- | :--- |

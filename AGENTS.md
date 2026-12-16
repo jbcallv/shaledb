@@ -32,6 +32,8 @@ shale-cli (bin: `shale`: query | run | inspect | schemas | verify | serve | mcp)
 - `crates/shale-engine/src/udf.rs`: Registers `similarity(str, str) -> f64`, `fuzzy_match(str, str, f64) -> bool`, `hamming_dist(hex, hex) -> i64`.
 - `crates/shale-engine/src/semantic.rs`: `filter_batches_semantically` using token + char-trigram similarity (`>= 0.16`).
 - `crates/shale-cli/src/server.rs` & `mcp.rs`: HTTP server (`GET /health`, `GET /connectors`, `POST /schemas`, `POST /inspect`, `POST /verify`, `POST /query`) and stdio MCP server (`shale_query` tool).
+- `editors/vscode-shaleql/`: TextMate `.shql` syntax highlighting extension (ready for `ln -s`, `.vsix` packaging, or `vsce publish`).
+- `examples/`: Runnable `.shql` sample scripts (`shale run examples/reconcile_invoices.shql`).
 
 ## 3. Exact ShaleQL Grammar Rules (Important Constraints for Agents)
 1. **CTEs:** Optional `WITH name AS (<subquery>), ...` at the top. A subquery can use `FROM source("...")` and must end with `EXTRACT { ... }` (plus optional `AGGREGATE`, `ORDER BY`, `LIMIT`).

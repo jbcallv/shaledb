@@ -187,3 +187,56 @@ pub struct OAuthState {
     pub pkce_verifier: Option<String>,
     pub expires_at: String,
 }
+
+pub fn default_workspace_name(email: &str, name: Option<&str>) -> String {
+    let domain = email.split('@').nth(1).unwrap_or("").trim().to_ascii_lowercase();
+    let personal = matches!(
+        domain.as_str(),
+        "" | "gmail.com"
+            | "googlemail.com"
+            | "yahoo.com"
+            | "outlook.com"
+            | "hotmail.com"
+            | "live.com"
+            | "icloud.com"
+            | "me.com"
+            | "proton.me"
+            | "protonmail.com"
+            | "aol.com"
+    );
+    if !personal {
+        return domain;
+    }
+    let first = name
+        .and_then(|n| n.split_whitespace().next())
+        .map(str::trim)
+        .filter(|s| !s.is_empty());
+    match first {
+        Some(n) => format!("{n}'s Workspace"),
+        None => {
+            let local = email.split('@').next().unwrap_or("My").trim();
+            if local.is_empty() {
+                "Personal Workspace".into()
+            } else {
+                format!("{local}'s Workspace")
+            }
+        }
+    }
+}
+
+pub fn is_personal_domain(domain: &str) -> bool {
+    matches!(
+        domain.trim().to_ascii_lowercase().as_str(),
+        "gmail.com"
+            | "googlemail.com"
+            | "yahoo.com"
+            | "outlook.com"
+            | "hotmail.com"
+            | "live.com"
+            | "icloud.com"
+            | "me.com"
+            | "proton.me"
+            | "protonmail.com"
+            | "aol.com"
+    )
+}

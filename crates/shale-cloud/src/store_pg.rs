@@ -1,6 +1,6 @@
 use crate::models::{
-    BillingUsage, Connection, Destination, MagicLink, Me, OAuthState, QuarantineItem, SavedQuery,
-    Source, SyncSummary, User, Workspace,
+    default_workspace_name, is_personal_domain, BillingUsage, Connection, Destination, MagicLink,
+    Me, OAuthState, QuarantineItem, SavedQuery, Source, SyncSummary, User, Workspace,
 };
 use chrono::Utc;
 use shale_connectors::connect_postgres;
@@ -317,7 +317,7 @@ impl PgStore {
             )
             .await
             .map_err(pg_err)?;
-            let ws_name = email.split('@').nth(1).unwrap_or("Workspace").to_string();
+            let ws_name = default_workspace_name(email, name);
             tx.execute(
                 "INSERT INTO workspaces (id, name, plan, s3_external_id, created_at) VALUES ($1, $2, 'none', $3, $4)",
                 &[&ws_id, &ws_name, &ext_id, &now],
@@ -385,18 +385,28 @@ impl PgStore {
             .await
             .map_err(pg_err)?;
         tx.commit().await.map_err(pg_err)?;
-        Ok(row.map(|r| Me {
-            user: User { id: r.get(0), email: r.get(1), name: r.get(2) },
-            workspace: Workspace {
-                id: r.get(3),
-                name: r.get(4),
-                plan: r.get(5),
-                stripe_customer_id: r.get(6),
-                stripe_subscription_id: r.get(7),
-                current_period_end: r.get(8),
-                cancel_at_period_end: r.get(9),
-                s3_external_id: r.get(10),
-            },
+        Ok(row.map(|r| {
+            let u_email: String = r.get(1);
+            let u_name: Option<String> = r.get(2);
+            let raw_ws_name: String = r.get(4);
+            let ws_name = if is_personal_domain(&raw_ws_name) {
+                default_workspace_name(&u_email, u_name.as_deref())
+            } else {
+                raw_ws_name
+            };
+            Me {
+                user: User { id: r.get(0), email: u_email, name: u_name },
+                workspace: Workspace {
+                    id: r.get(3),
+                    name: ws_name,
+                    plan: r.get(5),
+                    stripe_customer_id: r.get(6),
+                    stripe_subscription_id: r.get(7),
+                    current_period_end: r.get(8),
+                    cancel_at_period_end: r.get(9),
+                    s3_external_id: r.get(10),
+                },
+            }
         }))
     }
 

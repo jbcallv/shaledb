@@ -1,6 +1,6 @@
 use crate::models::{
-    BillingUsage, Connection, Destination, MagicLink, Me, OAuthState, QuarantineItem, SavedQuery,
-    Session, Source, SyncSummary, User, Workspace,
+    default_workspace_name, BillingUsage, Connection, Destination, MagicLink, Me, OAuthState,
+    QuarantineItem, SavedQuery, Session, Source, SyncSummary, User, Workspace,
 };
 use crate::store_pg::PgStore;
 use chrono::Utc;
@@ -143,7 +143,7 @@ impl CloudStore {
                 let uid = found_uid.unwrap_or_else(|| {
                     let u = User { id: user_id.into(), email: email.into(), name: name.map(str::to_string) };
                     d.users.insert(u.id.clone(), u);
-                    let wname = email.split('@').nth(1).unwrap_or("Workspace").to_string();
+                    let wname = default_workspace_name(email, name);
                     let w = Workspace {
                         id: ws_id.into(),
                         name: wname,

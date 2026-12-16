@@ -24,6 +24,54 @@ impl BillingCache {
     }
 }
 
+pub async fn sync_plan_from_stripe(cfg: &CloudConfig, store: &CloudStore, cache: &BillingCache, me: &mut Me) {
+    if me.workspace.plan != "none" {
+        return;
+    }
+    let (Some(sk), Some(cid)) = (cfg.stripe_secret_key.clone(), me.workspace.stripe_customer_id.clone()) else {
+        return;
+    };
+    let cid_c = cid.clone();
+    let sub = tokio::task::spawn_blocking(move || fetch_active_subscription(&sk, &cid_c))
+        .await
+        .ok()
+        .and_then(|r| r.ok())
+        .flatten();
+    let Some((sub_id, period_end, cancel)) = sub else {
+        return;
+    };
+    if store
+        .update_workspace_billing(&me.workspace.id, "cloud", Some(&sub_id), period_end.as_deref(), cancel)
+        .await
+        .is_ok()
+    {
+        me.workspace.plan = "cloud".into();
+        me.workspace.stripe_subscription_id = Some(sub_id);
+        me.workspace.current_period_end = period_end;
+        me.workspace.cancel_at_period_end = cancel;
+        cache.invalidate(&cid);
+    }
+}
+
+fn fetch_active_subscription(sk: &str, cust_id: &str) -> Result<Option<(String, Option<String>, bool)>> {
+    let subs = stripe_get(sk, &format!("/subscriptions?customer={cust_id}&status=all&limit=5"))?;
+    let arr = subs.get("data").and_then(|v| v.as_array()).cloned().unwrap_or_default();
+    for s in arr {
+        let status = s.get("status").and_then(|v| v.as_str()).unwrap_or("");
+        if matches!(status, "active" | "trialing" | "past_due") {
+            let id = s.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
+            let cancel = s.get("cancel_at_period_end").and_then(|v| v.as_bool()).unwrap_or(false);
+            let period_end = s
+                .get("current_period_end")
+                .and_then(|v| v.as_i64())
+                .and_then(|ts| Utc.timestamp_opt(ts, 0).single())
+                .map(|dt| dt.to_rfc3339());
+            return Ok(Some((id, period_end, cancel)));
+        }
+    }
+    Ok(None)
+}
+
 pub async fn get_billing(
     cfg: &CloudConfig,
     store: &CloudStore,
@@ -218,7 +266,7 @@ pub async fn handle_stripe_webhook(
                 store.update_workspace_billing(&wid, "cloud", sub_id, None, false).await?;
             }
         }
-        "customer.subscription.updated" => {
+        "customer.subscription.created" | "customer.subscription.updated" => {
             let ws_id = resolve_ws_id(store, &obj).await?;
             let sub_id = obj.get("id").and_then(|v| v.as_str());
             let status = obj.get("status").and_then(|v| v.as_str()).unwrap_or("");

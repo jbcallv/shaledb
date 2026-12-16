@@ -1,4 +1,4 @@
-use crate::billing::{create_checkout_session, create_portal_session, get_billing, handle_stripe_webhook, BillingCache};
+use crate::billing::{create_checkout_session, create_portal_session, get_billing, handle_stripe_webhook, sync_plan_from_stripe, BillingCache};
 use crate::config::CloudConfig;
 use crate::crypto::Crypto;
 use crate::models::{Destination, Me, SavedQuery, Source};
@@ -172,7 +172,10 @@ async fn dispatch(state: &AppState, req: HttpReq) -> HttpResp {
         let sig = req.headers.get("stripe-signature").map(String::as_str).unwrap_or("");
         return match handle_stripe_webhook(&state.cfg, &state.store, &state.billing_cache, sig, &req.body).await {
             Ok(()) => HttpResp::json(200, &json!({ "received": true })),
-            Err(e) => HttpResp::err(400, &e.to_string()),
+            Err(e) => {
+                eprintln!("[stripe-webhook] rejected: {e}");
+                HttpResp::err(400, &e.to_string())
+            }
         };
     }
 
@@ -202,11 +205,15 @@ async fn dispatch(state: &AppState, req: HttpReq) -> HttpResp {
         return handle_conn_callback(state, &req, prov).await;
     }
 
-    let me = match authenticate(state, &req).await {
+    let mut me = match authenticate(state, &req).await {
         Ok(Some(m)) => m,
         Ok(None) => return HttpResp::err(401, "Sign in required"),
         Err(e) => return HttpResp::err(500, &e.to_string()),
     };
+
+    if req.method == "GET" && (sub == "/me" || sub == "/billing") {
+        sync_plan_from_stripe(&state.cfg, &state.store, &state.billing_cache, &mut me).await;
+    }
 
     if req.method == "GET" && sub == "/me" {
         return HttpResp::json(200, &serde_json::to_value(&me).unwrap_or(JsonVal::Null));

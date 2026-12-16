@@ -264,3 +264,11 @@ fn postgres_schema_enforces_rls_on_all_tables() {
         assert!(sql.contains(&format!("ALTER TABLE {tbl} FORCE ROW LEVEL SECURITY;")), "missing FORCE RLS for {tbl}");
     }
 }
+
+#[test]
+fn friendly_workspace_names_avoid_webmail_domains() {
+    use shale_cloud::models::default_workspace_name;
+    assert_eq!(default_workspace_name("jbcallv@gmail.com", Some("Joseph Call")), "Joseph's Workspace");
+    assert_eq!(default_workspace_name("alex@yahoo.com", None), "alex's Workspace");
+    assert_eq!(default_workspace_name("ada@acme.com", Some("Ada Lovelace")), "acme.com");
+}

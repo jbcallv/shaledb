@@ -8,6 +8,7 @@ studio/build/
 docs-site/node_modules/
 docs-site/.svelte-kit/
 docs-site/build/
+out/
 test_data/
 
 test_data/

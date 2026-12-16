@@ -1,9 +1,73 @@
-use datafusion::arrow::array::{ArrayRef, BooleanBuilder, Float64Builder, Int64Builder, StringBuilder};
-use datafusion::arrow::datatypes::{DataType as ArrowType, Field, Schema as ArrowSchema};
+use datafusion::arrow::array::{new_null_array, ArrayRef, BooleanBuilder, Float64Builder, Int64Builder, StringBuilder};
+use datafusion::arrow::compute::cast;
+use datafusion::arrow::datatypes::{DataType as ArrowType, Field, Schema as ArrowSchema, SchemaRef};
 use datafusion::arrow::record_batch::RecordBatch;
-use shale_types::{DataType, Result, ShaleError, Value};
+use shale_types::{DataType, Result, Schema, ShaleError, Value};
 use shale_verifier::VerifiedTable;
+use std::collections::HashMap;
 use std::sync::Arc;
+
+pub fn arrow_schema_for(schema: &Schema) -> SchemaRef {
+    let mut fields: Vec<Field> = schema
+        .columns
+        .iter()
+        .map(|c| Field::new(&c.name, map_arrow_type(c.dtype), c.nullable))
+        .collect();
+    fields.push(Field::new("_provenance", ArrowType::Utf8, false));
+    Arc::new(ArrowSchema::new(fields))
+}
+
+pub fn empty_record_batch(schema: &Schema) -> Result<RecordBatch> {
+    Ok(RecordBatch::new_empty(arrow_schema_for(schema)))
+}
+
+pub fn merge_arrow_schemas(batches: &[RecordBatch]) -> SchemaRef {
+    let mut fields: Vec<Field> = Vec::new();
+    let mut index: HashMap<String, usize> = HashMap::new();
+
+    for batch in batches {
+        for f in batch.schema().fields() {
+            if let Some(&pos) = index.get(f.name()) {
+                let existing = &fields[pos];
+                let widened = widen_arrow_type(existing.data_type(), f.data_type());
+                fields[pos] = Field::new(existing.name(), widened, true);
+            } else {
+                index.insert(f.name().clone(), fields.len());
+                fields.push(Field::new(f.name(), f.data_type().clone(), true));
+            }
+        }
+    }
+    Arc::new(ArrowSchema::new(fields))
+}
+
+pub fn align_batch_to_schema(batch: &RecordBatch, target: &SchemaRef) -> Result<RecordBatch> {
+    let n = batch.num_rows();
+    let mut cols = Vec::with_capacity(target.fields().len());
+    for f in target.fields() {
+        if let Ok(idx) = batch.schema().index_of(f.name()) {
+            let arr = batch.column(idx);
+            if arr.data_type() == f.data_type() {
+                cols.push(Arc::clone(arr));
+            } else {
+                let casted = cast(arr, f.data_type()).map_err(|e| ShaleError::Cache(e.to_string()))?;
+                cols.push(casted);
+            }
+        } else {
+            cols.push(new_null_array(f.data_type(), n));
+        }
+    }
+    RecordBatch::try_new(Arc::clone(target), cols).map_err(|e| ShaleError::Cache(e.to_string()))
+}
+
+fn widen_arrow_type(a: &ArrowType, b: &ArrowType) -> ArrowType {
+    if a == b {
+        return a.clone();
+    }
+    match (a, b) {
+        (ArrowType::Int64, ArrowType::Float64) | (ArrowType::Float64, ArrowType::Int64) => ArrowType::Float64,
+        _ => ArrowType::Utf8,
+    }
+}
 
 pub fn to_record_batch(table: &VerifiedTable) -> Result<RecordBatch> {
     let mut fields: Vec<Field> = table

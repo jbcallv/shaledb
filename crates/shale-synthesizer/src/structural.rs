@@ -1,7 +1,9 @@
+use crate::concepts::{is_monetary_field, semantic_header_score};
 use crate::plan::{ColumnMap, ColumnSource, ExtractionPlan, TotalCheck};
 use crate::Synthesizer;
 use shale_connectors::{template_signature, RawCell, RawSheet};
 use shale_types::{parse_currency, parse_value, ColumnSpec, DataType, Result, Schema, ShaleError};
+use std::collections::HashMap;
 
 const DEFAULT_SKIP_KEYWORDS: &[&str] = &["total", "subtotal", "grand total", "summary", "billable hours"];
 const DEFAULT_END_MARKERS: &[&str] = &[
@@ -50,11 +52,12 @@ fn find_header_row(sheet: &RawSheet, schema: &Schema) -> Result<usize> {
 
         let mut matched = 0i32;
         for col_spec in &schema.columns {
+            let needle = col_spec.source_hint.as_deref().unwrap_or(&col_spec.name);
             if row.iter().any(|c| {
                 let txt = c.as_text();
                 let t = txt.trim();
                 let is_kv = t.split_once(':').is_some_and(|(_, v)| !v.trim().is_empty());
-                !is_kv && header_score(t, &col_spec.name) >= 50
+                !is_kv && header_score(t, needle) >= 45
             }) {
                 matched += 100;
             }
@@ -98,9 +101,12 @@ fn map_columns(sheet: &RawSheet, header_row: usize, schema: &Schema) -> Result<V
             }),
             (None, Some((anchor, _))) => mapped.push(anchor),
             (None, None) => {
+                let avail = sheet_headers_preview(sheet);
                 return Err(ShaleError::Synthesis(format!(
-                    "cannot map column '{}' in '{}'",
-                    spec.name, sheet.sheet_name
+                    "cannot map column '{}' in '{}' (headers: [{}])",
+                    spec.name,
+                    sheet.sheet_name,
+                    avail.join(", ")
                 )));
             }
         }
@@ -109,16 +115,27 @@ fn map_columns(sheet: &RawSheet, header_row: usize, schema: &Schema) -> Result<V
 }
 
 fn best_matching_col(sheet: &RawSheet, header_row: usize, row: &[RawCell], spec: &ColumnSpec) -> Option<(usize, i32)> {
+    let needle = spec.source_hint.as_deref().unwrap_or(&spec.name);
+    let hint_bonus = if spec.source_hint.is_some() { 100 } else { 0 };
+    let money_target = matches!(spec.dtype, DataType::Currency | DataType::Float | DataType::Int)
+        && is_monetary_field(&spec.name);
+
     row.iter()
         .enumerate()
         .filter_map(|(idx, cell)| {
             let text = cell.as_text();
-            let base = header_score(&text, &spec.name);
-            if base < 40 {
+            let base = header_score(&text, needle);
+            let type_ok = sample_col_matches_type(sheet, header_row + 1, idx, spec);
+            let algebraic = if money_target && type_ok && col_passes_total_check(sheet, header_row + 1, idx) {
+                45
+            } else {
+                0
+            };
+            let raw_score = base + algebraic + if base >= 40 { hint_bonus } else { 0 };
+            if raw_score < 40 {
                 return None;
             }
-            let type_ok = sample_col_matches_type(sheet, header_row + 1, idx, spec);
-            let score = if type_ok { base } else { base - 50 };
+            let score = if type_ok { raw_score } else { raw_score - 50 };
             (score >= 40).then_some((idx, score))
         })
         .max_by_key(|(_, score)| *score)
@@ -161,6 +178,7 @@ fn sample_col_matches_type(sheet: &RawSheet, start_row: usize, col: usize, spec:
 }
 
 fn find_metadata_anchor(sheet: &RawSheet, header_row: usize, spec: &ColumnSpec) -> Option<(ColumnMap, i32)> {
+    let needle = spec.source_hint.as_deref().unwrap_or(&spec.name);
     for (r, row) in sheet.rows.iter().enumerate().take(header_row) {
         for (c, cell) in row.iter().enumerate() {
             let text = cell.as_text();
@@ -169,9 +187,9 @@ fn find_metadata_anchor(sheet: &RawSheet, header_row: usize, spec: &ColumnSpec) 
                 continue;
             }
             if let Some((key, val)) = trimmed.split_once(':') {
-                let score = header_score(key, &spec.name);
+                let score = header_score(key, needle);
                 let v_trim = val.trim();
-                if score >= 60 && !v_trim.is_empty() && parse_value(v_trim, spec.dtype).is_some() {
+                if score >= 50 && !v_trim.is_empty() && parse_value(v_trim, spec.dtype).is_some() {
                     return Some((
                         ColumnMap {
                             source: ColumnSource::Metadata {
@@ -205,7 +223,7 @@ fn find_metadata_anchor(sheet: &RawSheet, header_row: usize, spec: &ColumnSpec) 
                         range_score,
                     ));
                 }
-                if score >= 60
+                if score >= 50
                     && let Some(vc) = find_adjacent_value(row, c + 1, spec.dtype)
                 {
                     return Some((
@@ -225,8 +243,8 @@ fn find_metadata_anchor(sheet: &RawSheet, header_row: usize, spec: &ColumnSpec) 
                     ));
                 }
             } else {
-                let score = header_score(trimmed, &spec.name);
-                if score >= 80 {
+                let score = header_score(trimmed, needle);
+                if score >= 55 {
                     if let Some(vr) = find_below_value(sheet, r + 1, header_row, c, spec.dtype) {
                         return Some((
                             ColumnMap {
@@ -347,8 +365,175 @@ pub fn header_score(raw_header: &str, target_name: &str) -> i32 {
     } else if h.contains(&t) || t.contains(&h) {
         50
     } else {
-        0
+        semantic_header_score(raw_header, target_name)
     }
+}
+
+pub fn sheet_headers_preview(sheet: &RawSheet) -> Vec<String> {
+    let header_row = detect_unlabeled_header_row(sheet).unwrap_or(0);
+    let Some(row) = sheet.rows.get(header_row) else {
+        return Vec::new();
+    };
+    row.iter()
+        .map(|c| c.as_text().trim().to_string())
+        .filter(|s| !s.is_empty())
+        .take(16)
+        .collect()
+}
+
+pub fn infer_sheet_schema(sheet: &RawSheet) -> Schema {
+    let Some(header_row) = detect_unlabeled_header_row(sheet) else {
+        return Schema::new(Vec::new());
+    };
+    let Some(headers) = sheet.rows.get(header_row) else {
+        return Schema::new(Vec::new());
+    };
+
+    let data_start = find_data_start(sheet, header_row);
+    let end = sheet
+        .rows
+        .iter()
+        .enumerate()
+        .skip(data_start)
+        .find(|(_, r)| r.iter().any(|c| is_end_marker(&c.as_text())))
+        .map_or(sheet.rows.len(), |(idx, _)| idx);
+
+    let mut seen: HashMap<String, usize> = HashMap::new();
+    let mut cols = Vec::new();
+
+    for (idx, cell) in headers.iter().enumerate() {
+        let raw = cell.as_text();
+        let norm = normalize_ident(raw.trim());
+        if norm.is_empty() {
+            continue;
+        }
+        let base = norm.clone();
+        let count = seen.entry(norm).and_modify(|n| *n += 1).or_insert(0);
+        let name = if *count == 0 { base } else { format!("{base}_{count}") };
+        let (dtype, nullable) = infer_column_type_and_null(sheet, data_start, end, idx);
+        cols.push(ColumnSpec { name, dtype, nullable, source_hint: None });
+    }
+
+    Schema::new(cols)
+}
+
+fn detect_unlabeled_header_row(sheet: &RawSheet) -> Option<usize> {
+    let limit = sheet.rows.len().min(30);
+    let mut best: Option<(usize, i32)> = None;
+    for r in 0..limit {
+        let row = &sheet.rows[r];
+        let text_cells = row
+            .iter()
+            .filter(|c| matches!(c, RawCell::Str(s) if !s.trim().is_empty()))
+            .count();
+        if text_cells == 0 {
+            continue;
+        }
+        let kv_penalty = row
+            .iter()
+            .filter(|c| {
+                let t = c.as_text();
+                t.split_once(':').is_some_and(|(_, v)| !v.trim().is_empty())
+            })
+            .count() as i32
+            * 10;
+        let next_non_empty = sheet
+            .rows
+            .get(r + 1)
+            .map_or(0, |nr| nr.iter().filter(|c| !c.is_empty()).count() as i32 * 8);
+        let multi_bonus = if text_cells >= 2 { 40 } else { 0 };
+        let score = multi_bonus + (text_cells as i32 * 10) + next_non_empty - kv_penalty - (r as i32);
+        if best.is_none_or(|(_, b)| score > b) {
+            best = Some((r, score));
+        }
+    }
+    best.map(|(r, _)| r)
+}
+
+fn infer_column_type_and_null(sheet: &RawSheet, start: usize, end: usize, col: usize) -> (DataType, bool) {
+    let mut non_empty = 0usize;
+    let mut empty = 0usize;
+    let mut int_ok = 0usize;
+    let mut float_ok = 0usize;
+    let mut curr_ok = 0usize;
+    let mut date_ok = 0usize;
+    let mut bool_ok = 0usize;
+    let mut has_currency_sym = false;
+
+    for row in &sheet.rows[start..end.min(start + 30)] {
+        let cell = row.get(col).cloned().unwrap_or(RawCell::Empty);
+        if cell.is_empty() {
+            empty += 1;
+            continue;
+        }
+        non_empty += 1;
+        let txt = cell.as_text();
+        let trimmed = txt.trim();
+        if trimmed.contains(['$', '€', '£', '¥']) {
+            has_currency_sym = true;
+        }
+        if parse_value(trimmed, DataType::Int).is_some_and(|v| !v.is_null()) {
+            int_ok += 1;
+        }
+        if parse_value(trimmed, DataType::Float).is_some_and(|v| !v.is_null()) {
+            float_ok += 1;
+        }
+        if parse_value(trimmed, DataType::Currency).is_some_and(|v| !v.is_null()) {
+            curr_ok += 1;
+        }
+        if parse_value(trimmed, DataType::Date).is_some_and(|v| !v.is_null()) {
+            date_ok += 1;
+        }
+        if parse_value(trimmed, DataType::Bool).is_some_and(|v| !v.is_null()) {
+            bool_ok += 1;
+        }
+    }
+
+    let nullable = empty > 0 || non_empty == 0;
+    if non_empty == 0 {
+        return (DataType::String, true);
+    }
+    let dtype = if date_ok == non_empty {
+        DataType::Date
+    } else if bool_ok == non_empty {
+        DataType::Bool
+    } else if has_currency_sym && curr_ok == non_empty {
+        DataType::Currency
+    } else if int_ok == non_empty {
+        DataType::Int
+    } else if float_ok == non_empty {
+        DataType::Float
+    } else if curr_ok == non_empty {
+        DataType::Currency
+    } else {
+        DataType::String
+    };
+    (dtype, nullable)
+}
+
+fn col_passes_total_check(sheet: &RawSheet, start_row: usize, col: usize) -> bool {
+    let mut sum = 0.0f64;
+    let mut seen_val = false;
+    for row in sheet.rows.iter().skip(start_row) {
+        if row.iter().any(|c| is_end_marker(&c.as_text())) {
+            if let Some(expected) = row.get(col).and_then(parse_numeric_cell) {
+                return seen_val && (sum - expected).abs() <= 0.01;
+            }
+            return false;
+        }
+        let skip = row.iter().any(|c| {
+            let l = c.as_text().trim().to_ascii_lowercase();
+            DEFAULT_SKIP_KEYWORDS.iter().any(|kw| l.contains(kw))
+        });
+        if skip {
+            continue;
+        }
+        if let Some(v) = row.get(col).and_then(parse_numeric_cell) {
+            sum += v;
+            seen_val = true;
+        }
+    }
+    false
 }
 
 fn normalize_ident(s: &str) -> String {

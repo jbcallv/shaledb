@@ -352,3 +352,82 @@ async fn into_parquet_values_sync_and_strict_abort() {
     assert!(engine.execute(&bad_query).await.is_err());
     assert!(!bad_out.exists());
 }
+
+#[tokio::test]
+async fn auto_extract_quarantine_and_schema_clustering() {
+    let dir = tempdir().unwrap();
+    let lake = dir.path().join("lake");
+    let sub = lake.join("sub");
+    fs::create_dir_all(&sub).unwrap();
+
+    // Template A: standard invoice ledger
+    write_cursed_xlsx(&lake.join("good_a.xlsx"), &[("Northwind", 300.0, "Audit")]);
+    // Template B: extra region column + different header naming
+    let mut wb = Workbook::new();
+    let ws = wb.add_worksheet();
+    ws.write_string(0, 0, "Client").unwrap();
+    ws.write_string(0, 1, "Charge").unwrap();
+    ws.write_string(0, 2, "Region").unwrap();
+    ws.write_string(1, 0, "Acme").unwrap();
+    ws.write_number(1, 1, 500.0).unwrap();
+    ws.write_string(1, 2, "East").unwrap();
+    wb.save(sub.join("good_b.xlsx")).unwrap();
+
+    // Corrupted spreadsheet whose TOTAL fails verification
+    let mut bad_wb = Workbook::new();
+    let bad_ws = bad_wb.add_worksheet();
+    bad_ws.write_string(0, 0, "Vendor Name").unwrap();
+    bad_ws.write_string(0, 1, "Amount Due ($)").unwrap();
+    bad_ws.write_string(0, 2, "Notes").unwrap();
+    bad_ws.write_string(1, 0, "BadCo").unwrap();
+    bad_ws.write_number(1, 1, 100.0).unwrap();
+    bad_ws.write_string(1, 2, "Oops").unwrap();
+    bad_ws.write_string(2, 0, "Grand Total").unwrap();
+    bad_ws.write_number(2, 1, 999.0).unwrap();
+    bad_wb.save(sub.join("bad_total.xlsx")).unwrap();
+
+    let engine = ShaleEngine::new(dir.path().join("cache")).unwrap();
+
+    // 1. Cluster all files into distinct layout templates without inspecting one by one.
+    let clusters = engine
+        .discover_schemas(lake.to_str().unwrap(), &Default::default())
+        .unwrap();
+    assert!(clusters.len() >= 2);
+
+    // 2. EXTRACT * auto-infers schema across heterogeneous templates in a directory.
+    let good_dir = dir.path().join("good_only");
+    fs::create_dir_all(&good_dir).unwrap();
+    fs::copy(lake.join("good_a.xlsx"), good_dir.join("good_a.xlsx")).unwrap();
+    fs::copy(sub.join("good_b.xlsx"), good_dir.join("good_b.xlsx")).unwrap();
+    let auto_q = format!(r#"FROM source("{}") EXTRACT *"#, good_dir.display());
+    let auto_res = engine.execute(&auto_q).await.unwrap();
+    let auto_rows: usize = auto_res.batches.iter().map(|b| b.num_rows()).sum();
+    assert_eq!(auto_rows, 2);
+    assert!(auto_res.batches[0].schema().index_of("vendor_name").is_ok());
+    assert!(auto_res.batches[0].schema().index_of("region").is_ok());
+
+    // 3. MODE QUARANTINE maps company across Vendor Name & Client, Charge -> amount,
+    //    extracts valid files cleanly, and isolates bad_total.xlsx without crashing.
+    let out_pq = dir.path().join("out/clean.parquet");
+    let quar_q = format!(
+        r#"
+        FROM source("{}")
+        MODE QUARANTINE
+        EXTRACT {{ company: STRING, amount: CURRENCY }}
+        INTO parquet("{}")
+        "#,
+        lake.display(),
+        out_pq.display()
+    );
+    let q_res = engine.execute(&quar_q).await.unwrap();
+    assert_eq!(q_res.stats.quarantined_count, 1);
+    assert_eq!(q_res.quarantined.len(), 1);
+    assert!(q_res.quarantined[0].source_uri.contains("bad_total.xlsx"));
+    assert_eq!(q_res.stats.rows_written, 2);
+    assert!(out_pq.exists());
+
+    // Warm run still returns quarantined metadata and fast cache hits.
+    let q_warm = engine.execute(&quar_q).await.unwrap();
+    assert_eq!(q_warm.stats.quarantined_count, 1);
+    assert_eq!(q_warm.quarantined.len(), 1);
+}

@@ -56,6 +56,7 @@ pub fn verify_and_extract(
                 name: c.target_name.clone(),
                 dtype: c.dtype,
                 nullable: c.nullable,
+                source_hint: None,
             })
             .collect(),
     );
@@ -141,7 +142,7 @@ fn parse_row(
 
         match parse_value(&raw, col.dtype) {
             Some(Value::Null) if !col.nullable => {
-                if mode == ExecutionMode::Strict {
+                if mode != ExecutionMode::Semantic {
                     return Err(ShaleError::StrictType {
                         file: sheet.source_uri.clone(),
                         sheet: sheet.sheet_name.clone(),
@@ -156,7 +157,7 @@ fn parse_row(
             }
             Some(val) => out.push(val),
             None => {
-                if mode == ExecutionMode::Strict {
+                if mode != ExecutionMode::Semantic {
                     return Err(ShaleError::StrictType {
                         file: sheet.source_uri.clone(),
                         sheet: sheet.sheet_name.clone(),

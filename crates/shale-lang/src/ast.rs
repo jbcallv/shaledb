@@ -83,6 +83,7 @@ pub struct QueryAst {
     pub mode: ExecutionMode,
     pub where_clause: Option<String>,
     pub extract: Schema,
+    pub auto_extract: bool,
     pub aggregates: Vec<AggExpr>,
     pub group_by: Vec<String>,
     pub having: Option<String>,

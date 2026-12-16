@@ -59,4 +59,13 @@ fn cli_verify_inspect_and_query_json() {
     let stderr = String::from_utf8_lossy(&sink_out.stderr);
     assert!(stderr.contains("written=1 skipped=false"));
     assert!(std::fs::read_to_string(&out_csv).unwrap().contains("Acme,420.5"));
+
+    let schemas_out = Command::new(bin)
+        .args(["--cache-dir", cache.to_str().unwrap(), "schemas", dir.path().to_str().unwrap(), "--format", "json"])
+        .output()
+        .unwrap();
+    assert!(schemas_out.status.success(), "{}", String::from_utf8_lossy(&schemas_out.stderr));
+    let schemas_json = String::from_utf8_lossy(&schemas_out.stdout);
+    assert!(schemas_json.contains("clusters"));
+    assert!(schemas_json.contains("vendor"));
 }

@@ -1,3 +1,4 @@
+use crate::schema_ops::{cluster_templates, write_aligned_auto_parquet, QuarantinedFile, TemplateCluster};
 use crate::semantic::filter_batches_semantically;
 use crate::sink::{execute_sink, project_batches};
 use crate::udf::build_udfs;
@@ -6,13 +7,13 @@ use datafusion::datasource::MemTable;
 use datafusion::logical_expr::ScalarUDF;
 use datafusion::prelude::{ParquetReadOptions, SessionConfig, SessionContext};
 use rayon::prelude::*;
-use shale_cache::{to_record_batch, CachedFileMeta, ShaleCache, StreamingParquetWriter};
+use shale_cache::{empty_record_batch, to_record_batch, CachedFileMeta, ShaleCache, StreamingParquetWriter};
 use shale_connectors::{
     discover_entries, hash_file, is_remote_uri, read_sheets, resolve_remote_entries, template_signature,
     CloudAuth, FileEntry, RawCell, RawSheet, SourceFile, SourceFormat,
 };
 use shale_lang::{parse_query, plan_query, QueryPlan, SourceTarget};
-use shale_synthesizer::{ExtractionPlan, StructuralSynthesizer, Synthesizer};
+use shale_synthesizer::{infer_sheet_schema, ExtractionPlan, StructuralSynthesizer, Synthesizer};
 use shale_types::{parse_value, ColumnSpec, DataType, ExecutionMode, Result, Schema, ShaleError};
 use shale_verifier::{verify_and_extract, VerificationReport};
 use std::collections::HashMap;
@@ -30,12 +31,14 @@ pub struct ExecutionStats {
     pub plans_synthesized: usize,
     pub rows_written: usize,
     pub sink_skipped: bool,
+    pub quarantined_count: usize,
     pub elapsed_ms: u128,
 }
 
 pub struct QueryResult {
     pub batches: Vec<RecordBatch>,
     pub verifications: Vec<VerificationReport>,
+    pub quarantined: Vec<QuarantinedFile>,
     pub stats: ExecutionStats,
 }
 
@@ -65,6 +68,12 @@ impl ShaleEngine {
         self.cache.root()
     }
 
+    pub fn discover_schemas(&self, uri: &str, auth: &CloudAuth) -> Result<Vec<TemplateCluster>> {
+        let entries = self.discover_uri(uri, auth)?;
+        let sources = self.resolve_hashes(&entries)?;
+        Ok(cluster_templates(&sources))
+    }
+
     pub async fn execute(&self, query: &str) -> Result<QueryResult> {
         self.execute_with_auth(query, &CloudAuth::from_env()).await
     }
@@ -75,6 +84,7 @@ impl ShaleEngine {
         let plan = plan_query(&ast);
         let mut stats = ExecutionStats::default();
         let mut verifications = Vec::new();
+        let mut quarantined = Vec::new();
 
         let config = SessionConfig::new()
             .set_bool("datafusion.execution.parquet.schema_force_view_types", false);
@@ -84,12 +94,16 @@ impl ShaleEngine {
         }
 
         for (cte_name, cte_plan) in &plan.ctes {
-            let df = self.execute_plan_df(&ctx, cte_plan, auth, &mut stats, &mut verifications).await?;
+            let df = self
+                .execute_plan_df(&ctx, cte_plan, auth, &mut stats, &mut verifications, &mut quarantined)
+                .await?;
             ctx.register_table(cte_name, df.into_view())
                 .map_err(|e| ShaleError::Engine(e.to_string()))?;
         }
 
-        let df = self.execute_plan_df(&ctx, &plan, auth, &mut stats, &mut verifications).await?;
+        let df = self
+            .execute_plan_df(&ctx, &plan, auth, &mut stats, &mut verifications, &mut quarantined)
+            .await?;
         let schema = Arc::new(df.schema().as_arrow().clone());
         let mut batches = df.collect().await.map_err(|e| ShaleError::Engine(e.to_string()))?;
 
@@ -104,7 +118,7 @@ impl ShaleEngine {
 
         stats.elapsed_ms = start.elapsed().as_millis();
 
-        Ok(QueryResult { batches, verifications, stats })
+        Ok(QueryResult { batches, verifications, quarantined, stats })
     }
 
     async fn execute_plan_df(
@@ -114,12 +128,29 @@ impl ShaleEngine {
         auth: &CloudAuth,
         stats: &mut ExecutionStats,
         verifications: &mut Vec<VerificationReport>,
+        quarantined: &mut Vec<QuarantinedFile>,
     ) -> Result<datafusion::prelude::DataFrame> {
         match &plan.primary_target {
             SourceTarget::Uri(uri) => {
-                let pq = self.materialize_source(uri, &plan.extract, plan.mode, auth, stats, verifications)?;
-                self.register_alias(ctx, &plan.primary_alias, &[pq], &plan.semantic_predicates)
-                    .await?;
+                let pq = self.materialize_source(
+                    uri,
+                    &plan.extract,
+                    plan.auto_extract,
+                    plan.mode,
+                    auth,
+                    stats,
+                    verifications,
+                    quarantined,
+                )?;
+                match pq {
+                    Some(path) => {
+                        self.register_alias(ctx, &plan.primary_alias, &[path], &plan.semantic_predicates)
+                            .await?;
+                    }
+                    None => {
+                        self.register_empty_alias(ctx, &plan.primary_alias, &plan.extract)?;
+                    }
+                }
             }
             SourceTarget::Cte(cte_name) => {
                 if cte_name != &plan.primary_alias {
@@ -134,8 +165,20 @@ impl ShaleEngine {
             match target {
                 SourceTarget::Uri(uri) => {
                     let join_schema = self.infer_source_schema(uri, auth)?;
-                    let pq = self.materialize_source(uri, &join_schema, plan.mode, auth, stats, verifications)?;
-                    self.register_alias(ctx, alias, &[pq], &[]).await?;
+                    let pq = self.materialize_source(
+                        uri,
+                        &join_schema,
+                        false,
+                        plan.mode,
+                        auth,
+                        stats,
+                        verifications,
+                        quarantined,
+                    )?;
+                    match pq {
+                        Some(path) => self.register_alias(ctx, alias, &[path], &[]).await?,
+                        None => self.register_empty_alias(ctx, alias, &join_schema)?,
+                    }
                 }
                 SourceTarget::Cte(cte_name) => {
                     if cte_name != alias {
@@ -160,29 +203,41 @@ impl ShaleEngine {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     fn materialize_source(
         &self,
         uri: &str,
         schema: &Schema,
+        auto_extract: bool,
         mode: ExecutionMode,
         auth: &CloudAuth,
         stats: &mut ExecutionStats,
         verifications: &mut Vec<VerificationReport>,
-    ) -> Result<PathBuf> {
+        quarantined: &mut Vec<QuarantinedFile>,
+    ) -> Result<Option<PathBuf>> {
         let entries = self.discover_uri(uri, auth)?;
         let sources = self.resolve_hashes(&entries)?;
         stats.files_scanned += sources.len();
 
-        let schema_sig = schema.signature();
+        let mode_tag = mode_cache_tag(mode);
+        let schema_sig = if auto_extract { "auto_v1".into() } else { schema.signature() };
         let hash_pairs: Vec<(String, String)> = sources
             .iter()
             .map(|s| (s.path.display().to_string(), s.content_hash.clone()))
             .collect();
-        let ds_key = ShaleCache::dataset_key(&hash_pairs, &schema_sig);
+        let ds_key = ShaleCache::dataset_key(&hash_pairs, &format!("{mode_tag}:{schema_sig}"));
+        let quar_key = format!("quar:{ds_key}");
 
         if let Some(compacted) = self.cache.get_parquet(&ds_key) {
             stats.cache_hits += sources.len();
-            return Ok(compacted);
+            if mode == ExecutionMode::Quarantine
+                && let Some(raw) = self.cache.get_sink_state(&quar_key)?
+                && let Ok(cached_q) = serde_json::from_str::<Vec<QuarantinedFile>>(&raw)
+            {
+                stats.quarantined_count += cached_q.len();
+                quarantined.extend(cached_q);
+            }
+            return Ok(Some(compacted));
         }
 
         let sheets_count = AtomicUsize::new(0);
@@ -190,43 +245,55 @@ impl ShaleEngine {
         let synthesized = AtomicUsize::new(0);
         let shard_hits = AtomicUsize::new(0);
         let mut stream: Option<StreamingParquetWriter> = None;
+        let mut auto_batches: Vec<RecordBatch> = Vec::new();
+        let mut local_quar: Vec<QuarantinedFile> = Vec::new();
 
         for chunk in sources.chunks(256) {
-            let per_file: Vec<Result<(Vec<RecordBatch>, Vec<VerificationReport>)>> = chunk
+            type FileBatchOut = (String, Result<(Vec<RecordBatch>, Vec<VerificationReport>)>);
+            let per_file: Vec<FileBatchOut> = chunk
                 .par_iter()
                 .map(|src| {
-                    self.process_file_or_shard(
+                    let uri = src.path.display().to_string();
+                    let res = self.process_file_or_shard(
                         src,
                         schema,
                         &schema_sig,
+                        auto_extract,
                         mode,
                         &sheets_count,
                         &template_hits,
                         &synthesized,
                         &shard_hits,
-                    )
+                    );
+                    (uri, res)
                 })
                 .collect();
 
-            for res in per_file {
+            for (source_uri, res) in per_file {
                 match res {
                     Ok((batches, reps)) => {
-                        for b in batches {
-                            if stream.is_none() {
-                                stream = Some(self.cache.begin_parquet_stream(&ds_key, b.schema())?);
-                            }
-                            if let Some(w) = stream.as_mut() {
-                                w.write_batch(&b)?;
+                        if auto_extract {
+                            auto_batches.extend(batches);
+                        } else {
+                            for b in batches {
+                                if stream.is_none() {
+                                    stream = Some(self.cache.begin_parquet_stream(&ds_key, b.schema())?);
+                                }
+                                if let Some(w) = stream.as_mut() {
+                                    w.write_batch(&b)?;
+                                }
                             }
                         }
                         if verifications.len() < 1000 {
                             verifications.extend(reps);
                         }
                     }
-                    Err(ShaleError::Synthesis(_) | ShaleError::Connector(_) | ShaleError::Verification(_))
-                        if mode == ExecutionMode::Semantic =>
+                    Err(e @ (ShaleError::Synthesis(_) | ShaleError::Connector(_) | ShaleError::Verification(_) | ShaleError::StrictType { .. }))
+                        if mode == ExecutionMode::Semantic || mode == ExecutionMode::Quarantine =>
                     {
-                        continue;
+                        if mode == ExecutionMode::Quarantine {
+                            local_quar.push(QuarantinedFile { source_uri, reason: e.to_string() });
+                        }
                     }
                     Err(e) => return Err(e),
                 }
@@ -237,11 +304,26 @@ impl ShaleEngine {
         stats.template_hits += template_hits.load(Ordering::Relaxed);
         stats.plans_synthesized += synthesized.load(Ordering::Relaxed);
         stats.cache_hits += shard_hits.load(Ordering::Relaxed);
+        stats.quarantined_count += local_quar.len();
+        if mode == ExecutionMode::Quarantine && !local_quar.is_empty() {
+            let _ = self.cache.put_sink_state(&quar_key, &serde_json::to_string(&local_quar).unwrap_or_default());
+        }
+        quarantined.extend(local_quar);
+
+        if auto_extract {
+            if auto_batches.is_empty() {
+                return Err(ShaleError::Engine(format!("no rows materialized for '{uri}'")));
+            }
+            return write_aligned_auto_parquet(&self.cache, &ds_key, &auto_batches, uri).map(Some);
+        }
 
         let Some(writer) = stream else {
+            if mode == ExecutionMode::Quarantine {
+                return Ok(None);
+            }
             return Err(ShaleError::Engine(format!("no rows materialized for '{uri}'")));
         };
-        writer.finish()
+        writer.finish().map(Some)
     }
 
     fn resolve_hashes(&self, entries: &[FileEntry]) -> Result<Vec<SourceFile>> {
@@ -302,13 +384,14 @@ impl ShaleEngine {
         src: &SourceFile,
         schema: &Schema,
         schema_sig: &str,
+        auto_extract: bool,
         mode: ExecutionMode,
         sheets_count: &AtomicUsize,
         template_hits: &AtomicUsize,
         synthesized: &AtomicUsize,
         shard_hits: &AtomicUsize,
     ) -> Result<(Vec<RecordBatch>, Vec<VerificationReport>)> {
-        let mode_tag = if mode == ExecutionMode::Strict { "strict" } else { "sem" };
+        let mode_tag = if mode == ExecutionMode::Semantic { "sem" } else { "strict" };
         let shard_key = ShaleCache::data_key(&src.content_hash, mode_tag, schema_sig);
         if let Some(batches) = self.cache.get_shard_batches(&shard_key) {
             shard_hits.fetch_add(1, Ordering::Relaxed);
@@ -325,7 +408,17 @@ impl ShaleEngine {
                 continue;
             }
             sheets_count.fetch_add(1, Ordering::Relaxed);
-            let plan = match self.resolve_plan(&sheet, schema, schema_sig, template_hits, synthesized) {
+            let sheet_schema = if auto_extract {
+                let inferred = infer_sheet_schema(&sheet);
+                if inferred.columns.is_empty() {
+                    continue;
+                }
+                inferred
+            } else {
+                schema.clone()
+            };
+            let sheet_sig = if auto_extract { sheet_schema.signature() } else { schema_sig.to_string() };
+            let plan = match self.resolve_plan(&sheet, &sheet_schema, &sheet_sig, template_hits, synthesized) {
                 Ok(p) => p,
                 Err(e @ ShaleError::Synthesis(_)) => {
                     last_synth_err = Some(e);
@@ -343,7 +436,7 @@ impl ShaleEngine {
         {
             return Err(err);
         }
-        if !batches.is_empty() {
+        if !batches.is_empty() && !auto_extract {
             let _ = self.cache.put_shard_batches(&shard_key, &batches);
         }
         Ok((batches, reports))
@@ -404,6 +497,16 @@ impl ShaleEngine {
         Ok(())
     }
 
+    fn register_empty_alias(&self, ctx: &SessionContext, alias: &str, schema: &Schema) -> Result<()> {
+        let _ = ctx.deregister_table(alias);
+        let empty = empty_record_batch(schema)?;
+        let table = MemTable::try_new(empty.schema(), vec![vec![empty]])
+            .map_err(|e| ShaleError::Engine(e.to_string()))?;
+        ctx.register_table(alias, Arc::new(table))
+            .map_err(|e| ShaleError::Engine(e.to_string()))?;
+        Ok(())
+    }
+
     fn infer_source_schema(&self, uri: &str, auth: &CloudAuth) -> Result<Schema> {
         let entries = self.discover_uri(uri, auth)?;
         let sources = self.resolve_hashes(&entries[..1])?;
@@ -456,5 +559,13 @@ fn infer_cell_type(cell: &RawCell) -> DataType {
             }
         }
         RawCell::Empty => DataType::String,
+    }
+}
+
+fn mode_cache_tag(mode: ExecutionMode) -> &'static str {
+    match mode {
+        ExecutionMode::Strict => "strict",
+        ExecutionMode::Semantic => "sem",
+        ExecutionMode::Quarantine => "quar",
     }
 }

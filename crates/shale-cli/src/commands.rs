@@ -1,6 +1,7 @@
 use crate::format::render_batches;
 use crate::OutputFormat;
-use shale_connectors::{discover_sources, read_sheets, template_signature};
+use serde_json::json;
+use shale_connectors::{discover_sources, read_sheets, template_signature, CloudAuth};
 use shale_engine::ShaleEngine;
 use shale_synthesizer::{StructuralSynthesizer, Synthesizer};
 use shale_types::{ColumnSpec, DataType, ExecutionMode, Result, Schema, ShaleError};
@@ -12,14 +13,43 @@ pub async fn run_query(cache_dir: &Path, query: &str, format: OutputFormat) -> R
     let result = engine.execute(query).await?;
     println!("{}", render_batches(&result.batches, format)?);
     eprintln!(
-        "[shale] files={} hits={} synthesized={} written={} skipped={} elapsed={}ms",
+        "[shale] files={} hits={} synthesized={} written={} skipped={} quarantined={} elapsed={}ms",
         result.stats.files_scanned,
         result.stats.cache_hits,
         result.stats.plans_synthesized,
         result.stats.rows_written,
         result.stats.sink_skipped,
+        result.stats.quarantined_count,
         result.stats.elapsed_ms
     );
+    for q in &result.quarantined {
+        eprintln!("[quarantine] {} -> {}", q.source_uri, q.reason);
+    }
+    Ok(())
+}
+
+pub fn run_schemas(cache_dir: &Path, pattern: &str, format: OutputFormat) -> Result<()> {
+    let engine = ShaleEngine::new(cache_dir)?;
+    let clusters = engine.discover_schemas(pattern, &CloudAuth::from_env())?;
+    if matches!(format, OutputFormat::Json) {
+        println!("{}", serde_json::to_string_pretty(&json!({ "clusters": clusters })).unwrap_or_default());
+        return Ok(());
+    }
+    for c in clusters {
+        let cols: Vec<String> = c
+            .columns
+            .iter()
+            .map(|col| format!("{}:{:?}{}", col.name, col.dtype, if col.nullable { "?" } else { "" }))
+            .collect();
+        println!(
+            "template={} files={} sheet='{}' sample='{}'\n  columns: [{}]",
+            &c.template_id[..c.template_id.len().min(12)],
+            c.file_count,
+            c.sheet_name,
+            c.sample_file,
+            cols.join(", ")
+        );
+    }
     Ok(())
 }
 
@@ -80,7 +110,7 @@ pub fn parse_cli_schema(raw: &str) -> Result<Schema> {
             "BOOL" => DataType::Bool,
             _ => return Err(ShaleError::Syntax { pos: 0, msg: format!("unknown type '{ty_clean}'") }),
         };
-        cols.push(ColumnSpec { name: name.trim().to_string(), dtype, nullable });
+        cols.push(ColumnSpec { name: name.trim().to_string(), dtype, nullable, source_hint: None });
     }
     Ok(Schema::new(cols))
 }

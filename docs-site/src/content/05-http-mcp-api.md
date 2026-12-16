@@ -34,6 +34,15 @@ curl -s http://127.0.0.1:8080/inspect \
   -d '{"pattern":"./test_data/*.xlsx"}'
 ```
 
+### `POST /schemas`
+Clusters a directory or glob by `template_id` and returns each distinct inferred layout schema and file count without reading every file manually:
+
+```zsh
+curl -s http://127.0.0.1:8080/schemas \
+  -H "Content-Type: application/json" \
+  -d '{"pattern":"./test_data"}'
+```
+
 ### `POST /verify`
 Runs structural synthesis and `STRICT` `TotalCheck` proofs without executing an analytical query:
 
@@ -69,7 +78,7 @@ export async function queryShale(query: string) {
   });
   const data = await res.json();
   if (!res.ok) throw new Error(data.error);
-  return data; // { columns, rows, verifications, stats }
+  return data; // { columns, rows, verifications, quarantined, stats }
 }
 ```
 

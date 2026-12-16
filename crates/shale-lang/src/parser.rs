@@ -58,10 +58,14 @@ impl Parser {
             None
         };
 
-        let extract = if self.eat_kw("EXTRACT") {
-            self.parse_extract_schema()?
+        let (extract, auto_extract) = if self.eat_kw("EXTRACT") {
+            if self.eat_sym('*') {
+                (Schema::new(Vec::new()), true)
+            } else {
+                (self.parse_extract_schema()?, false)
+            }
         } else if matches!(source.target, SourceTarget::Cte(_)) {
-            Schema::new(Vec::new())
+            (Schema::new(Vec::new()), false)
         } else {
             return Err(self.err_here("expected 'EXTRACT'"));
         };
@@ -107,6 +111,7 @@ impl Parser {
             mode,
             where_clause,
             extract,
+            auto_extract,
             aggregates,
             group_by,
             having,
@@ -151,7 +156,8 @@ impl Parser {
         match ident.to_ascii_uppercase().as_str() {
             "STRICT" => Ok(ExecutionMode::Strict),
             "SEMANTIC" => Ok(ExecutionMode::Semantic),
-            _ => Err(self.err_here("expected STRICT or SEMANTIC")),
+            "QUARANTINE" => Ok(ExecutionMode::Quarantine),
+            _ => Err(self.err_here("expected STRICT, SEMANTIC, or QUARANTINE")),
         }
     }
 
@@ -163,7 +169,12 @@ impl Parser {
             self.expect_sym(':')?;
             let dtype = self.parse_dtype()?;
             let nullable = self.eat_sym('?');
-            columns.push(ColumnSpec { name, dtype, nullable });
+            let source_hint = if self.eat_kw("FROM") {
+                Some(self.expect_str()?)
+            } else {
+                None
+            };
+            columns.push(ColumnSpec { name, dtype, nullable, source_hint });
             if !self.eat_sym(',') {
                 break;
             }

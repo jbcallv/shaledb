@@ -8,6 +8,8 @@ blake3.workspace = true
 bytes.workspace = true
 datafusion.workspace = true
 rayon.workspace = true
+serde.workspace = true
+serde_json.workspace = true
 shale-cache = { path = "../shale-cache" }
 shale-connectors = { path = "../shale-connectors" }
 shale-lang = { path = "../shale-lang" }

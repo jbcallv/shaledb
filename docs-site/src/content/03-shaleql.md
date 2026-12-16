@@ -16,10 +16,10 @@ ShaleQL pairs familiar relational SQL clauses with late-binding `EXTRACT { ... }
 [WITH <cte_name> AS ( <subquery> ), ...]
 FROM source("<glob_or_uri>") [AS <alias>] | <cte_name> [AS <alias>]
 [JOIN source("<glob_or_uri>") | <cte_name> [AS <alias>] ON <expr>]
-[MODE STRICT | SEMANTIC]
+[MODE STRICT | SEMANTIC | QUARANTINE]
 [WHERE <predicate>]
-EXTRACT {
-  column_name: TYPE[?],
+EXTRACT * | {
+  column_name: TYPE[?] [FROM "<raw_header>"],
   ...
 }
 [AGGREGATE <SUM|COUNT|AVG|MIN|MAX>(<expr>) [AS <alias>], ... [BY <col>, ...]]
@@ -44,10 +44,13 @@ EXTRACT {
 
 Append `?` to any type (e.g., `details: STRING?`) to mark it nullable.
 
-## Execution Modes
+## Execution Modes & Schema-Less `EXTRACT *`
 
 * **`MODE STRICT` (Default):** Rejects unparseable cells or missing non-nullable fields with exact `file [sheet R{row}:C{col}]` errors, and enforces `TotalCheck` conservation proofs (`|SUM(col) - TOTAL| <= 0.01`).
 * **`MODE SEMANTIC`:** Enables `SEMANTIC("...")` filtering (token + char-trigram similarity) and allows heterogeneous lake scans to skip non-matching files/layouts.
+* **`MODE QUARANTINE`:** Enforces full `STRICT` cell & `TotalCheck` proofs per file, but isolates corrupted or drifted files in `quarantined` instead of failing the whole pipeline or writing bad rows to Postgres/Parquet.
+* **`EXTRACT *`:** Infers headers, data types, and nullability per layout automatically and unions columns across multi-template directories without guessing column names upfront.
+* **Explicit `FROM` Hints & Zero-Cost Mapping:** Use `customer: STRING FROM "BILL TO"` to pin an exact source header, or rely on built-in concept-vector header matching + algebraic `TotalCheck` proof at `$0` API cost.
 
 ## Metadata Anchors & Date-Range Splitting
 

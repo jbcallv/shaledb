@@ -34,10 +34,10 @@ Instead of running an LLM over every row (slow, expensive, hallucination-prone),
 [WITH <cte_name> AS ( <subquery> ), ...]
 FROM source("<dir_glob_or_uri>") [AS <alias>] | <cte_name> [AS <alias>]
 [JOIN source("<glob_or_postgres_uri>") | <cte_name> [AS <alias>] ON <condition>]
-[MODE STRICT | SEMANTIC]
+[MODE STRICT | SEMANTIC | QUARANTINE]
 [WHERE <sql_predicate_and_or_SEMANTIC(...)>]
-EXTRACT {
-  col_name: STRING | INT | FLOAT | CURRENCY | DATE | BOOL [?],
+EXTRACT * | {
+  col_name: STRING | INT | FLOAT | CURRENCY | DATE | BOOL [?] [FROM "<raw_header>"],
   ...
 }
 [AGGREGATE <SUM|COUNT|AVG|MIN|MAX>(<expr>) [AS <alias>], ... [BY <col>, ...]]
@@ -73,6 +73,9 @@ cargo build --release --bin shale
 
 # Inspect raw sheets, top rows, and template fingerprints
 ./target/release/shale inspect "./data/*.xlsx"
+
+# Cluster any directory or glob by template signature and inferred columns
+./target/release/shale schemas "./data" --format table
 
 # Verify schema extraction + conservation proofs without running a full query
 ./target/release/shale verify "./data/*.xlsx" --schema "vendor:STRING,amount:CURRENCY"

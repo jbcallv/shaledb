@@ -34,6 +34,11 @@ enum Command {
     Inspect {
         pattern: String,
     },
+    Schemas {
+        pattern: String,
+        #[arg(long, value_enum, default_value_t = OutputFormat::Table)]
+        format: OutputFormat,
+    },
     Verify {
         pattern: String,
         #[arg(long)]
@@ -52,6 +57,7 @@ async fn main() -> ExitCode {
     let res = match cli.cmd {
         Command::Query { query, format } => commands::run_query(&cli.cache_dir, &query, format).await,
         Command::Inspect { pattern } => commands::run_inspect(&pattern),
+        Command::Schemas { pattern, format } => commands::run_schemas(&cli.cache_dir, &pattern, format),
         Command::Verify { pattern, schema } => commands::run_verify(&pattern, &schema),
         Command::Serve { addr } => server::serve_http(&cli.cache_dir, &addr).await,
         Command::Mcp => mcp::serve(&cli.cache_dir).await,

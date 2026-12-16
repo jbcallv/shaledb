@@ -25,7 +25,7 @@ shale-cli (bin: `shale`: query | inspect | verify | serve | mcp)
 - `crates/shale-connectors/src/document.rs`: `read_pdf`, `read_docx` (paragraphs + `<w:tbl>`), `read_pptx` (slides), `read_text`, `read_image` (64-bit `compute_dhash` + `SHALE_OCR` dispatch).
 - `crates/shale-connectors/src/postgres.rs`: `parse_pg_uri`, `read_postgres_async` (`postgres://...?table=...` or `?query=...`), `write_postgres_csv` (`CREATE TABLE IF NOT EXISTS` + streaming `COPY ... FROM STDIN (FORMAT csv)`).
 - `crates/shale-engine/src/sink.rs`: `project_batches`, `execute_sink` (`INTO postgres(...) | parquet(...) | csv(...) [VALUES (...)]`, `SinkMode::{Replace, Append, Sync}` tracked in `redb` `SINKS` table).
-- `crates/shale-synthesizer/src/structural.rs`: `StructuralSynthesizer` implements `Synthesizer::synthesize(&RawSheet, &Schema) -> Result<ExtractionPlan>`. Maps table columns via normalized token score + sample type check, falls back to metadata anchors (inline `Key: Value`, adjacent right cell, vertical cell below, and date-range splitting), and records `TotalCheck` columns for end markers (`total`, `grand total`, `total:`, `billable hours`, `total hours`, `net total`).
+- `crates/shale-synthesizer/src/structural.rs` & `concepts.rs`: `StructuralSynthesizer` implements `Synthesizer::synthesize(&RawSheet, &Schema) -> Result<ExtractionPlan>`. Maps table columns via normalized token score + `$0` orthogonal concept-vector projection (`semantic_header_score`) + sample type check + algebraic `TotalCheck` disambiguation (`col_passes_total_check`), supports explicit `FROM "<header>"` hints (`source_hint`), falls back to metadata anchors (inline `Key: Value`, adjacent right cell, vertical cell below, and date-range splitting), and provides `infer_sheet_schema` for `EXTRACT *` and `shale schemas`.
 - `crates/shale-verifier/src/executor.rs`: `verify_and_extract(&RawSheet, &ExtractionPlan, ExecutionMode)` skips blank/subtotal rows, enforces `STRICT` type/nullability errors with `R{row}:C{col}`, verifies `TotalCheck` (`|computed - expected| <= 0.01`), and emits `Provenance`.
 - `crates/shale-cache/src/store.rs`: `ShaleCache` backed by `redb` (`catalog.redb`) + atomic Parquet compaction (`put_parquet_batches`).
 - `crates/shale-engine/src/engine.rs`: `ShaleEngine::new(cache_dir)` & `execute(query).await`. Uses `rayon` parallel cold ingest + `Mutex` double-checked synthesis locking.
@@ -36,9 +36,10 @@ shale-cli (bin: `shale`: query | inspect | verify | serve | mcp)
 ## 3. Exact ShaleQL Grammar Rules (Important Constraints for Agents)
 1. **CTEs:** Optional `WITH name AS (<subquery>), ...` at the top. A subquery can use `FROM source("...")` and must end with `EXTRACT { ... }` (plus optional `AGGREGATE`, `ORDER BY`, `LIMIT`).
 2. **Main `FROM`:** Either `FROM source("<glob_or_pg_uri>") [AS alias]` or `FROM <cte_name> [AS alias]`.
-3. **`EXTRACT { ... }`:** Required when `FROM` uses `source(...)`; optional when `FROM` references a CTE.
-   - Types: `STRING` (`TEXT`), `INT` (`INTEGER`), `FLOAT` (`NUMBER`), `CURRENCY` (`MONEY`), `DATE`, `BOOL` (`BOOLEAN`). Suffix `?` for nullable.
-   - Note: Any column referenced in `WHERE` on a `source(...)` query MUST be declared in `EXTRACT { ... }`.
+3. **`EXTRACT *` & `EXTRACT { ... }`:** Required when `FROM` uses `source(...)`; optional when `FROM` references a CTE.
+   - `EXTRACT *` auto-infers headers, types, and nullability per sheet template and aligns columns into a unified table across multi-template directories.
+   - Explicit `EXTRACT { col: TYPE[?] [FROM "<raw_header>"], ... }` supports `STRING` (`TEXT`), `INT` (`INTEGER`), `FLOAT` (`NUMBER`), `CURRENCY` (`MONEY`), `DATE`, `BOOL` (`BOOLEAN`), `?` for nullable, and optional `FROM "<raw_header>"` pinning.
+   - Modes: `MODE STRICT` (fail-fast), `MODE SEMANTIC` (skip non-matching layouts), `MODE QUARANTINE` (strict per-file validation + isolate bad files in `QueryResult.quarantined` without failing good files).
 4. **Automatic Sheet Schemas (for `JOIN source(...)` or direct queries):**
    - `.pdf`: `page: INT, line: INT, text: STRING` (plus any detected 2D `pdf_table_p{n}` sheets).
    - `.docx`: `line: INT, text: STRING` (`document`) + `table_{n}` sheets.

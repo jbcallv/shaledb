@@ -86,6 +86,16 @@ async fn handle_conn(mut stream: TcpStream, engine: Arc<ShaleEngine>) -> Result<
             Err(e) => write_json(&mut stream, 400, &json!({"error": e.to_string()}).to_string()).await,
         };
     }
+    if head.starts_with("POST /schemas") {
+        let Ok(p) = serde_json::from_str::<InspectPayload>(&body) else {
+            return write_json(&mut stream, 400, &json!({"error": "expected {pattern}"}).to_string()).await;
+        };
+        let auth = merge_auth(p.gdrive_token, p.dropbox_token);
+        return match engine.discover_schemas(&p.pattern, &auth) {
+            Ok(clusters) => write_json(&mut stream, 200, &json!({"clusters": clusters}).to_string()).await,
+            Err(e) => write_json(&mut stream, 400, &json!({"error": e.to_string()}).to_string()).await,
+        };
+    }
     if head.starts_with("POST /verify") {
         let Ok(p) = serde_json::from_str::<VerifyPayload>(&body) else {
             return write_json(&mut stream, 400, &json!({"error": "expected {pattern, schema}"}).to_string()).await;
@@ -120,6 +130,7 @@ async fn handle_conn(mut stream: TcpStream, engine: Arc<ShaleEngine>) -> Result<
                     "columns": cols,
                     "rows": rows_val,
                     "verifications": res.verifications,
+                    "quarantined": res.quarantined,
                     "stats": {
                         "files_scanned": res.stats.files_scanned,
                         "sheets_processed": res.stats.sheets_processed,
@@ -128,6 +139,7 @@ async fn handle_conn(mut stream: TcpStream, engine: Arc<ShaleEngine>) -> Result<
                         "plans_synthesized": res.stats.plans_synthesized,
                         "rows_written": res.stats.rows_written,
                         "sink_skipped": res.stats.sink_skipped,
+                        "quarantined_count": res.stats.quarantined_count,
                         "elapsed_ms": res.stats.elapsed_ms
                     }
                 });

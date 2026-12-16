@@ -111,3 +111,19 @@ fn parses_and_plans_into_postgres_and_parquet_with_values() {
     assert!(parse_query(r#"FROM source("a.csv") EXTRACT { a: INT } INTO csv("o.csv") VALUES ()"#).is_err());
     assert!(parse_query(r#"FROM source("a.csv") EXTRACT { a: INT } INTO parquet("o.parquet", mode = "bad")"#).is_err());
 }
+
+#[test]
+fn parses_auto_extract_quarantine_and_from_hints() {
+    let q1 = r#"FROM source("./folder") MODE QUARANTINE EXTRACT * LIMIT 5"#;
+    let ast1 = parse_query(q1).expect("extract star");
+    assert!(ast1.auto_extract);
+    assert_eq!(ast1.mode, ExecutionMode::Quarantine);
+    let plan1 = plan_query(&ast1);
+    assert!(plan1.auto_extract);
+    assert!(plan1.sql_query.contains("SELECT src.* FROM src"));
+
+    let q2 = r#"FROM source("a.xlsx") EXTRACT { customer: STRING FROM "BILL TO", amount: CURRENCY? }"#;
+    let ast2 = parse_query(q2).expect("from hint");
+    assert_eq!(ast2.extract.columns[0].source_hint.as_deref(), Some("BILL TO"));
+    assert_eq!(ast2.extract.columns[1].source_hint, None);
+}

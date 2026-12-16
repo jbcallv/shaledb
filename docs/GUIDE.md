@@ -56,9 +56,9 @@ EXTRACT {
 
 ### Metadata Anchors & Date-Range Splitting
 If an `EXTRACT` field isn't in the table header row, ShaleDB checks rows above the header for:
-* Inline `Key: Value` (`Consultant Name: Joseph Call`)
+* Inline `Key: Value` (`Consultant Name: Jane Doe`)
 * Adjacent cells (`Week Ending:` → `11/27/2026` to the right)
-* Vertical label-above-value (`BILL TO` → `Virginia Farm Bureau` directly below)
+* Vertical label-above-value (`BILL TO` → `Northwind Logistics` directly below)
 * Date ranges (`DATES: 11/23/2026 - 12/18/2026`) split automatically when requesting `start_date: DATE` / `end_date: DATE` (`from`/`begin`, `thru`/`through`).
 
 ---

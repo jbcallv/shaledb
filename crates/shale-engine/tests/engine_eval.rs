@@ -103,10 +103,10 @@ async fn joins_messy_xlsx_with_csv_and_supports_semantic_filter() {
 fn write_cursed_timesheet(path: &Path, week_ending: &str, daily_hours: f64) {
     let mut wb = Workbook::new();
     let ws = wb.add_worksheet();
-    ws.write_string(0, 0, "Call Consulting LLC").unwrap();
+    ws.write_string(0, 0, "Acme Advisory LLC").unwrap();
     ws.write_string(0, 7, "Week Ending:").unwrap();
     ws.write_string(0, 9, week_ending).unwrap();
-    ws.write_string(1, 0, "Consultant Name:   Joseph Call").unwrap();
+    ws.write_string(1, 0, "Consultant Name:   Jane Doe").unwrap();
 
     for (idx, day) in ["Mon", "Tue", "Wed", "Thu", "Fri", "Sat", "Sun", "Weekly Total"].iter().enumerate() {
         ws.write_string(2, 1 + idx as u16, *day).unwrap();
@@ -152,7 +152,7 @@ async fn queries_cursed_timesheets_with_header_metadata_and_billable_hours_proof
     let weeks = res.batches[0].column(1).as_any().downcast_ref::<StringArray>().unwrap();
     let hours = res.batches[0].column(2).as_any().downcast_ref::<Float64Array>().unwrap();
 
-    assert_eq!(names.value(0), "Joseph Call");
+    assert_eq!(names.value(0), "Jane Doe");
     assert_eq!(weeks.value(0), "2026-11-27");
     assert!((hours.value(0) - 37.5).abs() < 1e-6);
     assert_eq!(weeks.value(1), "2026-12-18");
@@ -241,7 +241,7 @@ async fn multimodal_join_across_xlsx_and_pdf() {
     let ws = wb.add_worksheet();
     ws.write_string(5, 1, "DATES: 11/23/2026 - 12/18/2026").unwrap();
     ws.write_string(6, 1, "BILL TO").unwrap();
-    ws.write_string(7, 1, "Virginia Farm Bureau").unwrap();
+    ws.write_string(7, 1, "Northwind Logistics").unwrap();
     ws.write_string(10, 1, "Details").unwrap();
     ws.write_string(10, 4, "AMOUNT").unwrap();
     ws.write_string(11, 1, "Consultation").unwrap();
@@ -250,7 +250,7 @@ async fn multimodal_join_across_xlsx_and_pdf() {
     ws.write_number(17, 4, 12000.0).unwrap();
     wb.save(&xlsx).unwrap();
 
-    fs::write(&pdf, minimal_pdf_bytes(&["JOSEPH CALL", "Senior Software Engineer Virginia Farm Bureau"])).unwrap();
+    fs::write(&pdf, minimal_pdf_bytes(&["JANE DOE", "Senior Software Engineer Northwind Logistics"])).unwrap();
 
     let engine = ShaleEngine::new(dir.path().join("cache")).unwrap();
     let query = format!(
@@ -269,7 +269,7 @@ async fn multimodal_join_across_xlsx_and_pdf() {
     let client = res.batches[0].column(0).as_any().downcast_ref::<StringArray>().unwrap();
     let matched_line = res.batches[0].column(3).as_any().downcast_ref::<StringArray>().unwrap();
     let total = res.batches[0].column(4).as_any().downcast_ref::<Float64Array>().unwrap();
-    assert_eq!(client.value(0), "Virginia Farm Bureau");
-    assert!(matched_line.value(0).contains("Virginia Farm Bureau"));
+    assert_eq!(client.value(0), "Northwind Logistics");
+    assert!(matched_line.value(0).contains("Northwind Logistics"));
     assert!((total.value(0) - 12000.0).abs() < 1e-6);
 }

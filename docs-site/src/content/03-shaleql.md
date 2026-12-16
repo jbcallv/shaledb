@@ -50,9 +50,9 @@ Append `?` to any type (e.g., `details: STRING?`) to mark it nullable.
 ## Metadata Anchors & Date-Range Splitting
 
 If a column in `EXTRACT { ... }` is not in the table header row, ShaleDB automatically searches rows above the header for:
-* **Inline `Key: Value`** — `Consultant Name: Joseph Call`
+* **Inline `Key: Value`** — `Consultant Name: Jane Doe`
 * **Adjacent right cell** — `Week Ending:` → `11/27/2026`
-* **Vertical cell below** — `BILL TO` → `Virginia Farm Bureau`
+* **Vertical cell below** — `BILL TO` → `Northwind Logistics`
 * **Date ranges** — `DATES: 11/23/2026 - 12/18/2026` automatically splits into `start_date: DATE` (`2026-11-23`) and `end_date: DATE` (`2026-12-18`) when using `start`/`from`/`begin` and `end`/`thru`/`through` field names.
 
 ## Multi-Source CTEs & Built-in UDFs
@@ -75,7 +75,7 @@ WITH
   )
 FROM inv
 JOIN ts ON inv.end_date = ts.week_ending
-  AND FUZZY_MATCH(inv.bill_to, 'Virginia Farm Bureau Inc', 0.8)
+  AND FUZZY_MATCH(inv.bill_to, 'Northwind Logistics Inc', 0.8)
 EXTRACT { bill_to: STRING, consultant_name: STRING, end_date: DATE, amount: CURRENCY, weekly_total: FLOAT }
 AGGREGATE SUM(inv.amount) AS billed, SUM(ts.weekly_total) AS hours
   BY inv.bill_to, ts.consultant_name

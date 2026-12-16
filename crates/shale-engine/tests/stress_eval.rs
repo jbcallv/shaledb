@@ -72,7 +72,7 @@ async fn cte_multimodal_join_with_fuzzy_match_across_xlsx_and_timesheets() {
         let ws = wb.add_worksheet();
         ws.write_string(5, 1, "DATES: 11/23/2026 - 12/18/2026").unwrap();
         ws.write_string(6, 1, "BILL TO").unwrap();
-        ws.write_string(7, 1, "Virginia Farm Bureau").unwrap();
+        ws.write_string(7, 1, "Northwind Logistics").unwrap();
         ws.write_string(10, 1, "Details").unwrap();
         ws.write_string(10, 4, "AMOUNT").unwrap();
         ws.write_string(11, 1, "Consultation").unwrap();
@@ -86,7 +86,7 @@ async fn cte_multimodal_join_with_fuzzy_match_across_xlsx_and_timesheets() {
         let ws = wb.add_worksheet();
         ws.write_string(0, 7, "Week Ending:").unwrap();
         ws.write_string(0, 9, "12/18/2026").unwrap();
-        ws.write_string(1, 0, "Consultant Name: Joseph Call").unwrap();
+        ws.write_string(1, 0, "Consultant Name: Jane Doe").unwrap();
         ws.write_string(2, 1, "Mon").unwrap();
         ws.write_string(2, 2, "Weekly Total").unwrap();
         ws.write_number(6, 1, 7.5).unwrap();
@@ -114,7 +114,7 @@ async fn cte_multimodal_join_with_fuzzy_match_across_xlsx_and_timesheets() {
             EXTRACT {{ consultant_name: STRING, week_ending: DATE, mon: FLOAT?, weekly_total: FLOAT }}
           )
         FROM inv
-        JOIN ts ON inv.end_date = ts.week_ending AND FUZZY_MATCH(inv.bill_to, 'Virginia Farm Bureau Inc', 0.8)
+        JOIN ts ON inv.end_date = ts.week_ending AND FUZZY_MATCH(inv.bill_to, 'Northwind Logistics Inc', 0.8)
         EXTRACT {{ bill_to: STRING, consultant_name: STRING, end_date: DATE, amount: CURRENCY, weekly_total: FLOAT }}
         AGGREGATE SUM(inv.amount) AS billed, SUM(ts.weekly_total) AS hours BY inv.bill_to, ts.consultant_name
         "#,
@@ -128,8 +128,8 @@ async fn cte_multimodal_join_with_fuzzy_match_across_xlsx_and_timesheets() {
     let billed = res.batches[0].column(2).as_any().downcast_ref::<Float64Array>().unwrap();
     let hours = res.batches[0].column(3).as_any().downcast_ref::<Float64Array>().unwrap();
 
-    assert_eq!(client.value(0), "Virginia Farm Bureau");
-    assert_eq!(consultant.value(0), "Joseph Call");
+    assert_eq!(client.value(0), "Northwind Logistics");
+    assert_eq!(consultant.value(0), "Jane Doe");
     assert!((billed.value(0) - 12000.0).abs() < 1e-6);
     assert!((hours.value(0) - 37.5).abs() < 1e-6);
 }

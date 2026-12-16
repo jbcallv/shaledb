@@ -209,12 +209,12 @@ fn find_metadata_anchor(sheet: &RawSheet, header_row: usize, spec: &ColumnSpec) 
             } else {
                 let score = header_score(trimmed, &spec.name);
                 if score >= 80 {
-                    if let Some(vc) = find_adjacent_value(row, c + 1, spec.dtype) {
+                    if let Some(vr) = find_below_value(sheet, r + 1, header_row, c, spec.dtype) {
                         return Some((
                             ColumnMap {
                                 source: ColumnSource::Metadata {
-                                    row: r,
-                                    col: vc,
+                                    row: vr,
+                                    col: c,
                                     strip_prefix: None,
                                     range_part: None,
                                 },
@@ -226,12 +226,12 @@ fn find_metadata_anchor(sheet: &RawSheet, header_row: usize, spec: &ColumnSpec) 
                             score,
                         ));
                     }
-                    if let Some(vr) = find_below_value(sheet, r + 1, header_row, c, spec.dtype) {
+                    if let Some(vc) = find_adjacent_value(row, c + 1, spec.dtype) {
                         return Some((
                             ColumnMap {
                                 source: ColumnSource::Metadata {
-                                    row: vr,
-                                    col: c,
+                                    row: r,
+                                    col: vc,
                                     strip_prefix: None,
                                     range_part: None,
                                 },
@@ -315,7 +315,11 @@ pub fn header_score(raw_header: &str, target_name: &str) -> i32 {
     let t_tokens: Vec<&str> = t.split('_').filter(|s| !s.is_empty()).collect();
     let overlap = t_tokens
         .iter()
-        .filter(|tok| h_tokens.iter().any(|ht| ht == *tok || ht.starts_with(*tok) || tok.starts_with(*ht)))
+        .filter(|tok| {
+            h_tokens.iter().any(|ht| {
+                ht == *tok || (ht.len() >= 3 && tok.len() >= 3 && (ht.starts_with(*tok) || tok.starts_with(*ht)))
+            })
+        })
         .count();
 
     if overlap == t_tokens.len() {

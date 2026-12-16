@@ -11,6 +11,7 @@ use std::path::{Path, PathBuf};
 
 const FILE_INDEX: TableDefinition<&str, &[u8]> = TableDefinition::new("file_index");
 const PLANS: TableDefinition<&str, &str> = TableDefinition::new("plans");
+const ENGINE_CACHE_VERSION: &str = "v0.3.3";
 
 #[derive(Debug, Clone, Serialize, Deserialize)]
 pub struct CachedFileMeta {
@@ -21,7 +22,7 @@ pub struct CachedFileMeta {
 
 pub struct ShaleCache {
     root: PathBuf,
-    db: Database,
+    db: Option<Database>,
 }
 
 impl ShaleCache {
@@ -32,19 +33,24 @@ impl ShaleCache {
     pub fn new(root: impl AsRef<Path>) -> Result<Self> {
         let root = root.as_ref().to_path_buf();
         fs::create_dir_all(root.join("parquet"))?;
-        let db = Database::create(root.join("catalog.redb"))
-            .map_err(|e| ShaleError::Cache(e.to_string()))?;
-        let write_txn = db.begin_write().map_err(|e| ShaleError::Cache(e.to_string()))?;
-        {
-            let _ = write_txn.open_table(FILE_INDEX).map_err(|e| ShaleError::Cache(e.to_string()))?;
-            let _ = write_txn.open_table(PLANS).map_err(|e| ShaleError::Cache(e.to_string()))?;
-        }
-        write_txn.commit().map_err(|e| ShaleError::Cache(e.to_string()))?;
+        let db = match Database::create(root.join("catalog.redb")) {
+            Ok(db) => {
+                let write_txn = db.begin_write().map_err(|e| ShaleError::Cache(e.to_string()))?;
+                {
+                    let _ = write_txn.open_table(FILE_INDEX).map_err(|e| ShaleError::Cache(e.to_string()))?;
+                    let _ = write_txn.open_table(PLANS).map_err(|e| ShaleError::Cache(e.to_string()))?;
+                }
+                write_txn.commit().map_err(|e| ShaleError::Cache(e.to_string()))?;
+                Some(db)
+            }
+            Err(_) => None,
+        };
         Ok(Self { root, db })
     }
 
     pub fn plan_key(template_id: &str, schema_sig: &str) -> String {
         let mut h = blake3::Hasher::new();
+        h.update(ENGINE_CACHE_VERSION.as_bytes());
         h.update(template_id.as_bytes());
         h.update(schema_sig.as_bytes());
         h.finalize().to_hex()[..24].to_string()
@@ -52,6 +58,7 @@ impl ShaleCache {
 
     pub fn data_key(content_hash: &str, sheet_name: &str, schema_sig: &str) -> String {
         let mut h = blake3::Hasher::new();
+        h.update(ENGINE_CACHE_VERSION.as_bytes());
         h.update(content_hash.as_bytes());
         h.update(sheet_name.as_bytes());
         h.update(schema_sig.as_bytes());
@@ -60,6 +67,7 @@ impl ShaleCache {
 
     pub fn dataset_key(items: &[(String, String)], schema_sig: &str) -> String {
         let mut h = blake3::Hasher::new();
+        h.update(ENGINE_CACHE_VERSION.as_bytes());
         h.update(schema_sig.as_bytes());
         for (path, hash) in items {
             h.update(path.as_bytes());
@@ -69,7 +77,8 @@ impl ShaleCache {
     }
 
     pub fn lookup_file_metas(&self, paths: &[String]) -> Result<HashMap<String, CachedFileMeta>> {
-        let read_txn = self.db.begin_read().map_err(|e| ShaleError::Cache(e.to_string()))?;
+        let Some(db) = &self.db else { return Ok(HashMap::new()) };
+        let read_txn = db.begin_read().map_err(|e| ShaleError::Cache(e.to_string()))?;
         let table = read_txn.open_table(FILE_INDEX).map_err(|e| ShaleError::Cache(e.to_string()))?;
         let mut out = HashMap::with_capacity(paths.len());
         for p in paths {
@@ -83,10 +92,11 @@ impl ShaleCache {
     }
 
     pub fn upsert_file_metas(&self, entries: &[(String, CachedFileMeta)]) -> Result<()> {
+        let Some(db) = &self.db else { return Ok(()) };
         if entries.is_empty() {
             return Ok(());
         }
-        let write_txn = self.db.begin_write().map_err(|e| ShaleError::Cache(e.to_string()))?;
+        let write_txn = db.begin_write().map_err(|e| ShaleError::Cache(e.to_string()))?;
         {
             let mut table = write_txn.open_table(FILE_INDEX).map_err(|e| ShaleError::Cache(e.to_string()))?;
             for (path, meta) in entries {
@@ -99,7 +109,8 @@ impl ShaleCache {
     }
 
     pub fn get_plan(&self, key: &str) -> Result<Option<ExtractionPlan>> {
-        let read_txn = self.db.begin_read().map_err(|e| ShaleError::Cache(e.to_string()))?;
+        let Some(db) = &self.db else { return Ok(None) };
+        let read_txn = db.begin_read().map_err(|e| ShaleError::Cache(e.to_string()))?;
         let table = read_txn.open_table(PLANS).map_err(|e| ShaleError::Cache(e.to_string()))?;
         let Some(guard) = table.get(key).map_err(|e| ShaleError::Cache(e.to_string()))? else {
             return Ok(None);
@@ -109,8 +120,9 @@ impl ShaleCache {
     }
 
     pub fn put_plan(&self, key: &str, plan: &ExtractionPlan) -> Result<()> {
+        let Some(db) = &self.db else { return Ok(()) };
         let json = serde_json::to_string(plan).map_err(|e| ShaleError::Cache(e.to_string()))?;
-        let write_txn = self.db.begin_write().map_err(|e| ShaleError::Cache(e.to_string()))?;
+        let write_txn = db.begin_write().map_err(|e| ShaleError::Cache(e.to_string()))?;
         {
             let mut table = write_txn.open_table(PLANS).map_err(|e| ShaleError::Cache(e.to_string()))?;
             table.insert(key, json.as_str()).map_err(|e| ShaleError::Cache(e.to_string()))?;

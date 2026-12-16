@@ -27,23 +27,84 @@ pub fn read_sheets(source: &SourceFile) -> Result<Vec<RawSheet>> {
 }
 
 fn read_xlsx(source: &SourceFile) -> Result<Vec<RawSheet>> {
-    let mut wb = open_workbook_auto(&source.path).map_err(|e| ShaleError::Connector(e.to_string()))?;
-    let names = wb.sheet_names();
-    let mut sheets = Vec::with_capacity(names.len());
-    for name in names {
-        let range = wb.worksheet_range(&name).map_err(|e| ShaleError::Connector(e.to_string()))?;
-        let rows = range
-            .rows()
-            .map(|r| r.iter().map(map_calamine).collect())
-            .collect();
-        sheets.push(RawSheet {
-            source_uri: source.path.display().to_string(),
-            content_hash: source.content_hash.clone(),
-            sheet_name: name,
-            rows,
-        });
+    match open_workbook_auto(&source.path) {
+        Ok(mut wb) => {
+            let names = wb.sheet_names();
+            let mut sheets = Vec::with_capacity(names.len());
+            for name in names {
+                let range = wb.worksheet_range(&name).map_err(|e| ShaleError::Connector(e.to_string()))?;
+                let rows = range
+                    .rows()
+                    .map(|r| r.iter().map(map_calamine).collect())
+                    .collect();
+                sheets.push(RawSheet {
+                    source_uri: source.path.display().to_string(),
+                    content_hash: source.content_hash.clone(),
+                    sheet_name: name,
+                    rows,
+                });
+            }
+            Ok(sheets)
+        }
+        Err(cal_err) => {
+            if let Ok(raw) = fs::read_to_string(&source.path) {
+                let lower = raw.trim_start().to_ascii_lowercase();
+                if lower.starts_with("<html") || lower.starts_with("<!doctype") || lower.starts_with("<table") {
+                    return Ok(parse_html_tables(&raw, &source.path.display().to_string(), &source.content_hash));
+                }
+            }
+            Err(ShaleError::Connector(cal_err.to_string()))
+        }
     }
-    Ok(sheets)
+}
+
+fn parse_html_tables(html: &str, source_uri: &str, content_hash: &str) -> Vec<RawSheet> {
+    let mut rows = Vec::new();
+    let lower = html.to_ascii_lowercase();
+    let mut pos = 0usize;
+    while let Some(tr_start) = lower[pos..].find("<tr") {
+        let abs_start = pos + tr_start;
+        let Some(tr_end) = lower[abs_start..].find("</tr>") else { break };
+        let row_slice = &html[abs_start..abs_start + tr_end];
+        let row_lower = &lower[abs_start..abs_start + tr_end];
+        let mut cells = Vec::new();
+        let mut cpos = 0usize;
+        while let Some(td_off) = row_lower[cpos..].find("<td").or_else(|| row_lower[cpos..].find("<th")) {
+            let tag_start = cpos + td_off;
+            let Some(gt) = row_lower[tag_start..].find('>') else { break };
+            let val_start = tag_start + gt + 1;
+            let end_rel = row_lower[val_start..]
+                .find("</td>")
+                .or_else(|| row_lower[val_start..].find("</th>"));
+            let Some(end_off) = end_rel else { break };
+            cells.push(RawCell::Str(strip_html_tags(&row_slice[val_start..val_start + end_off])));
+            cpos = val_start + end_off + 5;
+        }
+        if !cells.is_empty() {
+            rows.push(cells);
+        }
+        pos = abs_start + tr_end + 5;
+    }
+    vec![RawSheet {
+        source_uri: source_uri.to_string(),
+        content_hash: content_hash.to_string(),
+        sheet_name: "html_table".into(),
+        rows,
+    }]
+}
+
+fn strip_html_tags(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    let mut in_tag = false;
+    for ch in s.chars() {
+        match ch {
+            '<' => in_tag = true,
+            '>' => in_tag = false,
+            _ if !in_tag => out.push(ch),
+            _ => {}
+        }
+    }
+    out.replace("&nbsp;", " ").replace("&amp;", "&").trim().to_string()
 }
 
 fn map_calamine(cell: &Data) -> RawCell {

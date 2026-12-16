@@ -183,9 +183,18 @@ impl ShaleEngine {
 
         let mut all_batches = Vec::new();
         for res in per_file {
-            let (batches, reps) = res?;
-            all_batches.extend(batches);
-            verifications.extend(reps);
+            match res {
+                Ok((batches, reps)) => {
+                    all_batches.extend(batches);
+                    verifications.extend(reps);
+                }
+                Err(ShaleError::Synthesis(_) | ShaleError::Connector(_) | ShaleError::Verification(_))
+                    if mode == ExecutionMode::Semantic =>
+                {
+                    continue;
+                }
+                Err(e) => return Err(e),
+            }
         }
 
         if all_batches.is_empty() {

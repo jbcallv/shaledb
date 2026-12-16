@@ -15,7 +15,10 @@ pub fn extract_spatial_tables(bytes: &[u8], source_uri: &str, content_hash: &str
     for (page_num, page_id) in doc.get_pages() {
         let Ok(raw_content) = doc.get_page_content(page_id) else { continue };
         let Ok(content) = Content::decode(&raw_content) else { continue };
-        let spans = collect_spans(&content);
+        let (spans, garbled) = collect_spans(&content);
+        if garbled > 0 && garbled * 10 >= spans.len() {
+            continue;
+        }
         let grid = cluster_to_grid(spans);
         if grid.len() >= 2 && grid.iter().map(Vec::len).max().unwrap_or(0) >= 2 {
             tables.push(RawSheet {
@@ -29,8 +32,9 @@ pub fn extract_spatial_tables(bytes: &[u8], source_uri: &str, content_hash: &str
     tables
 }
 
-fn collect_spans(content: &Content) -> Vec<TextSpan> {
+fn collect_spans(content: &Content) -> (Vec<TextSpan>, usize) {
     let mut spans = Vec::new();
+    let mut garbled = 0usize;
     let (mut x, mut y) = (0.0f32, 0.0f32);
 
     for op in &content.operations {
@@ -49,26 +53,31 @@ fn collect_spans(content: &Content) -> Vec<TextSpan> {
             }
             "Tj" => {
                 if let Some(s) = op.operands.first().and_then(pdf_str) {
-                    push_span(&mut spans, x, y, s);
+                    push_span(&mut spans, &mut garbled, x, y, s);
                 }
             }
             "TJ" => {
                 if let Some(arr) = op.operands.first().and_then(|o| o.as_array().ok()) {
                     let s: String = arr.iter().filter_map(pdf_str).collect();
-                    push_span(&mut spans, x, y, s);
+                    push_span(&mut spans, &mut garbled, x, y, s);
                 }
             }
             _ => {}
         }
     }
-    spans
+    (spans, garbled)
 }
 
-fn push_span(spans: &mut Vec<TextSpan>, x: f32, y: f32, text: String) {
+fn push_span(spans: &mut Vec<TextSpan>, garbled: &mut usize, x: f32, y: f32, text: String) {
     let trimmed = text.trim();
-    if !trimmed.is_empty() {
-        spans.push(TextSpan { x, y, text: trimmed.to_string() });
+    if trimmed.is_empty() {
+        return;
     }
+    if trimmed.chars().any(|c| c == '\0' || c == '\u{FFFD}' || (c.is_control() && !c.is_whitespace())) {
+        *garbled += 1;
+        return;
+    }
+    spans.push(TextSpan { x, y, text: trimmed.to_string() });
 }
 
 fn cluster_to_grid(mut spans: Vec<TextSpan>) -> Vec<Vec<RawCell>> {

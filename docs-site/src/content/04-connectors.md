@@ -10,11 +10,12 @@ description: Query local spreadsheets, PDFs, DOCX, PPTX, images, Google Drive, D
 
 ShaleDB discovers and reads sources natively without upfront ETL.
 
-## Local Files & Globs
+## Local Files, Directories & Globs
 
-Any standard filesystem glob works inside `source("...")`:
+Pass either a bare directory path (recursively walks all subfolders) or any standard filesystem glob inside `source("...")`:
 
 ```sql
+FROM source("./finance")
 FROM source("./finance/**/*.xlsx")
 FROM source("./exports/*.csv")
 FROM source("./logs/*.jsonl")

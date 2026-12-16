@@ -42,26 +42,17 @@ pub fn discover_entries(pattern: &str) -> Result<Vec<FileEntry>> {
         }]);
     }
 
-    let entries = glob::glob(pattern).map_err(|e| ShaleError::Connector(e.to_string()))?;
     let mut files = Vec::new();
-    for entry in entries {
-        let path = entry.map_err(|e| ShaleError::Connector(e.to_string()))?;
-        if !path.is_file() {
-            continue;
-        }
-        if let Some(format) = detect_format(&path) {
-            let meta = fs::metadata(&path)?;
-            let mtime_nanos = meta
-                .modified()
-                .ok()
-                .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
-                .map_or(0, |d| d.as_nanos());
-            files.push(FileEntry {
-                path,
-                format,
-                size_bytes: meta.len(),
-                mtime_nanos,
-            });
+    let root = Path::new(pattern);
+    if root.is_dir() {
+        walk_dir_entries(root, &mut files)?;
+    } else {
+        let entries = glob::glob(pattern).map_err(|e| ShaleError::Connector(e.to_string()))?;
+        for entry in entries {
+            let path = entry.map_err(|e| ShaleError::Connector(e.to_string()))?;
+            if path.is_file() {
+                push_if_supported(path, &mut files)?;
+            }
         }
     }
     files.sort_by(|a, b| a.path.cmp(&b.path));
@@ -69,6 +60,44 @@ pub fn discover_entries(pattern: &str) -> Result<Vec<FileEntry>> {
         return Err(ShaleError::Connector(format!("no supported sources matched '{pattern}'")));
     }
     Ok(files)
+}
+
+fn walk_dir_entries(root: &Path, files: &mut Vec<FileEntry>) -> Result<()> {
+    let mut stack = vec![root.to_path_buf()];
+    while let Some(dir) = stack.pop() {
+        for entry in fs::read_dir(&dir)? {
+            let entry = entry?;
+            let name = entry.file_name();
+            if name == ".shale_cache" || name == ".git" {
+                continue;
+            }
+            let path = entry.path();
+            if path.is_dir() {
+                stack.push(path);
+            } else if path.is_file() {
+                push_if_supported(path, files)?;
+            }
+        }
+    }
+    Ok(())
+}
+
+fn push_if_supported(path: PathBuf, files: &mut Vec<FileEntry>) -> Result<()> {
+    if let Some(format) = detect_format(&path) {
+        let meta = fs::metadata(&path)?;
+        let mtime_nanos = meta
+            .modified()
+            .ok()
+            .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
+            .map_or(0, |d| d.as_nanos());
+        files.push(FileEntry {
+            path,
+            format,
+            size_bytes: meta.len(),
+            mtime_nanos,
+        });
+    }
+    Ok(())
 }
 
 pub fn discover_sources(pattern: &str) -> Result<Vec<SourceFile>> {

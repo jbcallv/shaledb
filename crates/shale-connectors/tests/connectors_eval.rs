@@ -190,4 +190,16 @@ fn reads_pptx_image_dhash_spatial_pdf_and_postgres_uri() {
     );
     let copy = build_copy_in_sql("invoices", &cols).unwrap();
     assert_eq!(copy, r#"COPY "invoices" ("bill_to", "amount", "hours") FROM STDIN (FORMAT csv)"#);
+
+    // 6. Bare directory path & recursive ** glob discovery
+    let nested = dir.path().join("nested/q1/deep");
+    fs::create_dir_all(&nested).unwrap();
+    fs::write(dir.path().join("nested/top.csv"), "a,b\n1,2\n").unwrap();
+    fs::write(nested.join("inner.csv"), "a,b\n3,4\n").unwrap();
+    fs::write(nested.join("ignore.bin"), [0u8, 1, 2]).unwrap();
+
+    let dir_sources = discover_sources(dir.path().join("nested").to_str().unwrap()).unwrap();
+    assert_eq!(dir_sources.len(), 2);
+    let glob_sources = discover_sources(&format!("{}/nested/**/*", dir.path().display())).unwrap();
+    assert_eq!(glob_sources.len(), 2);
 }

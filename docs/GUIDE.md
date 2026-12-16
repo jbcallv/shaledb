@@ -32,7 +32,7 @@ Instead of running an LLM over every row (slow, expensive, hallucination-prone),
 
 ```sql
 [WITH <cte_name> AS ( <subquery> ), ...]
-FROM source("<glob_or_postgres_uri>") [AS <alias>] | <cte_name> [AS <alias>]
+FROM source("<dir_glob_or_uri>") [AS <alias>] | <cte_name> [AS <alias>]
 [JOIN source("<glob_or_postgres_uri>") | <cte_name> [AS <alias>] ON <condition>]
 [MODE STRICT | SEMANTIC]
 [WHERE <sql_predicate_and_or_SEMANTIC(...)>]

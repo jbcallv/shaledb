@@ -3,6 +3,8 @@
   import Pipeline from '$lib/landing/Pipeline.svelte';
 
   const SALES = 'mailto:sales@eximotech.com';
+  const BOOK = 'https://eximotech.zohobookings.com/4939300000000042045';
+  let menuOpen = $state(false);
   const GITHUB = 'https://github.com/jbcallv/shaledb';
   // Swap to the hosted docs site URL once it's deployed.
   const DOCS = 'https://github.com/jbcallv/shaledb/blob/main/docs/GUIDE.md';
@@ -11,11 +13,15 @@
   let mode = $state<Mode>('strict');
   let copied = $state(false);
 
-  const modes: { id: Mode; label: string; text: string }[] = [
-    { id: 'strict', label: 'Strict', text: 'Stops on anything that doesn’t add up. Use it when the numbers go into your books.' },
-    { id: 'explore', label: 'Explore', text: 'Skims thousands of files you’ve never opened and skips the ones that don’t fit.' },
-    { id: 'quarantine', label: 'Quarantine', text: 'Sets bad files aside and keeps going, so one broken PDF never stops the run.' }
+  const modes: { id: Mode; label: string; text: string; file: string; badges: string[] }[] = [
+    { id: 'strict', label: 'Strict', file: 'vendor_invoices.shql', badges: ['totals match', 'types verified', '_provenance tracked'],
+      text: 'Stops on anything that doesn’t add up. Use it when the numbers go into your books.' },
+    { id: 'explore', label: 'Explore', file: 'discover_lake.shql', badges: ['schema auto-inferred', 'skips mismatches', '$0 LLM cost'],
+      text: 'Skims thousands of files you’ve never opened and skips the ones that don’t fit. No LLM calls, so it costs $0 to run.' },
+    { id: 'quarantine', label: 'Quarantine', file: 'receipts_quarantine.shql', badges: ['strict per file', 'bad files isolated', 'run continues'],
+      text: 'Sets bad files aside and keeps going, so one broken PDF never stops the run.' }
   ];
+  const current = $derived(modes.find((m) => m.id === mode)!);
 
   const install = 'cargo build --release --bin shale';
   async function copy() {
@@ -54,8 +60,20 @@
         <a href={DOCS}>Docs</a>
         <a href={GITHUB}>GitHub</a>
       </div>
-      <a href={DOCS} class="btn btn-sm">Get started</a>
+      <div class="nav-r">
+        <a href={DOCS} class="btn btn-sm">Get started</a>
+        <button type="button" class="burger" aria-label="Menu" aria-expanded={menuOpen} aria-controls="mnav" onclick={() => (menuOpen = !menuOpen)}>
+          <svg viewBox="0 0 24 24" aria-hidden="true">{#if menuOpen}<path d="M6 6l12 12M18 6L6 18" />{:else}<path d="M4 7h16M4 12h16M4 17h16" />{/if}</svg>
+        </button>
+      </div>
     </nav>
+    {#if menuOpen}
+      <div id="mnav" class="mnav">
+        {#each [['#how', 'How it works'], ['#teams', 'Use cases'], ['#pricing', 'Pricing'], [DOCS, 'Docs'], [GITHUB, 'GitHub']] as [href, label]}
+          <a {href} onclick={() => (menuOpen = false)}>{label}</a>
+        {/each}
+      </div>
+    {/if}
   </header>
 
   <main>
@@ -67,10 +85,10 @@
       <div class="wrap hero-in">
         <a href={GITHUB} class="pill"><span>Free for developers</span><i class="more">Open source · runs on your own machine</i> <b aria-hidden="true">→</b></a>
         <h1>Query the mess.<br /><span class="acc">Prove the numbers.</span></h1>
-        <p class="lede">ShaleDB turns the spreadsheets, PDFs, invoices and scanned receipts your business already runs on into answers you can trust. No data team, no copy-paste, no AI guessing at your numbers. Every total is checked before it reaches you.</p>
+        <p class="lede">ShaleDB turns the spreadsheets, PDFs, invoices and scanned receipts your business runs on into answers you can trust. No data team, no fragile glue scripts, and $0 in LLM tokens. Every total is checked before it reaches you.</p>
         <div class="ctas">
           <a href={DOCS} class="btn">Get started free <span aria-hidden="true">→</span></a>
-          <a href={SALES} class="btn btn-ghost">Talk to sales</a>
+          <a href={BOOK} target="_blank" rel="noopener noreferrer" class="btn btn-ghost">Book a 15-min data audit</a>
         </div>
       </div>
       <div class="wrap demo"><Pipeline /></div>
@@ -109,8 +127,8 @@
         </article>
         <article class="card">
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
-          <h3>Private by default</h3>
-          <p>Shale runs on your own machines and doesn’t send your files to an AI provider. Your data stays where it is.</p>
+          <h3>$0 LLM cost, fully private</h3>
+          <p>No LLM in the loop, so no API bill and the same answer every time. Shale runs on your own machines and your files never leave.</p>
         </article>
       </div>
     </section>
@@ -159,7 +177,7 @@
             <tr><th scope="row">626 scanned store receipts</th><td class="r">1.69 s</td><td class="r acc">8 ms</td></tr>
           </tbody>
         </table>
-        <p class="note">Apple Silicon laptop, release build. Reproduce it from the repo.</p>
+        <p class="note">Apple Silicon laptop, release build. <a href="https://github.com/jbcallv/shaledb#measured-performance" target="_blank" rel="noopener noreferrer">Reproduce it from the repo.</a></p>
       </div>
     </section>
 
@@ -174,11 +192,11 @@
             <button type="button" role="tab" aria-selected={mode === m.id} class:on={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
           {/each}
         </div>
-        <p class="mode-text">{modes.find((m) => m.id === mode)?.text}</p>
+        <p class="mode-text">{current.text}</p>
         <button type="button" class="install" onclick={copy}><span class="dim">$</span> {install} <b>{copied ? 'Copied' : 'Copy'}</b></button>
       </div>
       <div class="code">
-        <div class="code-bar"><i></i><i></i><i></i><span>vendor_invoices.shql</span></div>
+        <div class="code-bar"><i></i><i></i><i></i><span>{current.file}</span></div>
         {#if mode === 'strict'}
 <pre><span class="k">FROM</span> source(<span class="s">"./invoices/**/*.xlsx"</span>)
 <span class="k">MODE</span> STRICT
@@ -188,16 +206,18 @@
   amount: <span class="t">CURRENCY</span>
 {'}'}
 <span class="k">WITH PROVENANCE</span>
-<span class="k">INTO</span> postgres(<span class="s">"postgres://ops@db/fin?table=invoices"</span>,
-              mode = <span class="s">"sync"</span>)</pre>
+<span class="k">INTO</span> postgres(<span class="s">"postgres://ops@db/fin"</span>,
+              table = <span class="s">"invoices"</span>,
+              mode = <span class="s">"sync"</span>)
+<span class="k">VALUES</span> (vendor, date, amount, _provenance)</pre>
         {:else if mode === 'explore'}
-<pre><span class="k">FROM</span> source(<span class="s">"./archive/**"</span>)
+<pre><span class="k">FROM</span> source(<span class="s">"./archive"</span>)
 <span class="k">MODE</span> SEMANTIC
-<span class="k">EXTRACT</span> *
 <span class="k">WHERE</span> SEMANTIC(<span class="s">"quarterly budget"</span>)
+<span class="k">EXTRACT</span> *
 <span class="k">LIMIT</span> 50
 
-<span class="c">-- files that don't fit are skipped, not fatal</span></pre>
+<span class="c">-- WHERE comes before EXTRACT; unmatched files are skipped</span></pre>
         {:else}
 <pre><span class="k">FROM</span> source(<span class="s">"gdrive://Finance/Receipts"</span>)
 <span class="k">MODE</span> QUARANTINE
@@ -205,11 +225,9 @@
   merchant: <span class="t">STRING</span>,
   total:    <span class="t">CURRENCY</span>
 {'}'}
-<span class="k">INTO</span> parquet(<span class="s">"./out/receipts.parquet"</span>)
-
-<span class="c">-- bad files are set aside, the run keeps going</span></pre>
+<span class="k">INTO</span> parquet(<span class="s">"./out/receipts.parquet"</span>)</pre>
         {/if}
-        <div class="code-foot"><span><b>✓</b> totals match</span><span><b>✓</b> types</span><span><b>✓</b> source tracked</span></div>
+        <div class="code-foot">{#each current.badges as b}<span><b>✓</b> {b}</span>{/each}</div>
       </div>
     </section>
 
@@ -233,17 +251,17 @@
           <a href={DOCS} class="btn btn-ghost">Get started</a>
         </article>
         <article class="plan hot">
-          <p class="badge">Coming soon</p>
+          <p class="badge">Early access</p>
           <h3>Shale Cloud</h3>
-          <p class="price">Early access</p>
+          <p class="price"><small>From</small> $99 <span>/ mo</span></p>
           <p class="pdesc">We host and run Shale for you. Nothing to install.</p>
           <ul>
             <li>Everything in Developer</li>
-            <li>One-click Google Drive and Dropbox</li>
-            <li>Scheduled syncs into your database</li>
-            <li>Team sharing and email support</li>
+            <li>One-click Google Drive, Dropbox &amp; S3 sync</li>
+            <li>Quarantine inbox &amp; Slack alerts on failed totals</li>
+            <li>Scheduled syncs into Postgres &amp; team audit logs</li>
           </ul>
-          <a href="{SALES}?subject=Shale%20Cloud%20early%20access" class="btn">Join early access</a>
+          <a href={BOOK} target="_blank" rel="noopener noreferrer" class="btn">Join early access</a>
         </article>
         <article class="plan">
           <h3>Enterprise</h3>
@@ -255,7 +273,7 @@
             <li>Custom connectors and onboarding</li>
             <li>Dedicated support and SLA</li>
           </ul>
-          <a href={SALES} class="btn btn-ghost">Talk to sales</a>
+          <a href={BOOK} target="_blank" rel="noopener noreferrer" class="btn btn-ghost">Book a call</a>
         </article>
       </div>
     </section>
@@ -308,18 +326,18 @@
   .btn-ghost { background: transparent; border: 1px solid #2a2e35; color: #ecedee !important; }
   .btn-ghost:hover { background: #111317; border-color: #3a3f47; }
 
-  .hero { position: relative; padding: 96px 0 40px; }
+  .hero { position: relative; padding: 40px 0 40px; }
   .strata { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.6; pointer-events: none; }
-  .hero-in { position: relative; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 28px; }
+  .hero-in { position: relative; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 20px; }
   .pill { display: inline-flex; align-items: center; gap: 10px; border: 1px solid #2a2e35; background: #111317; border-radius: 999px; padding: 6px 14px 6px 6px; font-size: 13px; color: #b4b9bf; }
   .pill span { background: rgba(240, 163, 94, 0.14); color: #f0a35e; border-radius: 999px; padding: 3px 10px; font-weight: 600; }
   .pill b { color: #f0a35e; }
   .pill i { font-style: normal; }
   .pill span { white-space: nowrap; }
-  h1 { font-size: clamp(46px, 7.2vw, 96px); line-height: 0.98; letter-spacing: -0.045em; font-weight: 700; }
-  .lede { max-width: 700px; font-size: clamp(17px, 1.6vw, 20px); color: #a3a9b0; }
+  h1 { font-size: clamp(44px, 6.6vw, 84px); line-height: 0.98; letter-spacing: -0.045em; font-weight: 700; }
+  .lede { max-width: 760px; font-size: clamp(17px, 1.6vw, 20px); color: #a3a9b0; }
   .ctas { display: flex; flex-wrap: wrap; justify-content: center; gap: 12px; }
-  .demo { position: relative; margin-top: 72px; }
+  .demo { position: relative; margin-top: 36px; }
 
   .formats { padding-top: 56px; display: flex; flex-direction: column; align-items: center; gap: 22px; }
   .eyebrow { font-family: 'JetBrains Mono', monospace; font-size: 12px; letter-spacing: 0.14em; text-transform: uppercase; color: #f0a35e; }
@@ -333,14 +351,14 @@
   h2 { font-size: clamp(32px, 4vw, 52px); line-height: 1.05; letter-spacing: -0.035em; font-weight: 700; }
   .sub { font-size: 18px; color: #a3a9b0; }
 
-  .grid4 { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(260px, 100%), 1fr)); gap: 16px; }
+  .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
   .card { background: #0e1013; border: 1px solid #1e2127; border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 12px; transition: border-color 0.2s; }
   .card:hover { border-color: #2e333b; }
   .card h3 { font-size: 20px; letter-spacing: -0.02em; }
   .card p { color: #a3a9b0; font-size: 15px; }
   .ic { width: 36px; height: 36px; fill: none; stroke: #f0a35e; stroke-width: 1.5; }
 
-  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
   .num { font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #f0a35e; }
   .card.hot { border-color: rgba(240, 163, 94, 0.5); background: rgba(240, 163, 94, 0.05); }
 
@@ -358,6 +376,8 @@
   .r { text-align: right; }
   td.acc { color: #f0a35e; }
   .note { margin-top: 12px; font-size: 13px; color: #80868e; }
+  .site .note a { color: #b4b9bf; text-decoration: underline; text-underline-offset: 3px; }
+  .site .note a:hover { color: #f0a35e; }
 
   .dev { display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-start; }
   .dev-l { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; gap: 18px; }
@@ -376,11 +396,12 @@
   .code-foot { display: flex; flex-wrap: wrap; gap: 18px; border-top: 1px solid #1e2127; padding: 14px 24px; font-size: 12px; color: #80868e; }
   .code-foot b { color: #7fd1a0; }
 
-  .plans { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr)); gap: 16px; align-items: stretch; }
+  .plans { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: stretch; }
   .plan { position: relative; background: #0e1013; border: 1px solid #1e2127; border-radius: 20px; padding: 32px; display: flex; flex-direction: column; gap: 14px; }
   .plan.hot { border-color: rgba(240, 163, 94, 0.55); background: linear-gradient(#120f0c, #0e1013); }
   .plan h3 { font-size: 20px; }
   .price { font-family: 'Inter Tight', Inter, sans-serif; font-size: 40px; font-weight: 700; letter-spacing: -0.04em; }
+  .price small { font-size: 16px; color: #a3a9b0; font-weight: 500; letter-spacing: 0; }
   .price span { font-size: 16px; color: #80868e; font-weight: 500; letter-spacing: 0; }
   .pdesc { color: #a3a9b0; font-size: 15px; }
   .plan ul { list-style: none; margin: 8px 0 12px; padding: 0; display: flex; flex-direction: column; gap: 10px; flex: 1; }
@@ -402,9 +423,19 @@
   .flinks { display: flex; flex-wrap: wrap; gap: 24px; }
   .flinks a { color: #a3a9b0; }
 
-  @media (max-width: 860px) { .links { display: none; } }
+  .nav-r { display: flex; align-items: center; gap: 10px; }
+  .burger { display: none; width: 44px; height: 44px; border-radius: 10px; border: 1px solid #2a2e35; background: #111317; cursor: pointer; align-items: center; justify-content: center; }
+  .burger svg { width: 20px; height: 20px; fill: none; stroke: #ecedee; stroke-width: 1.8; stroke-linecap: round; }
+  .mnav { display: flex; flex-direction: column; padding: 8px 24px 20px; border-top: 1px solid #1a1d22; }
+  .site .mnav a { padding: 14px 0; border-bottom: 1px solid #1a1d22; color: #d5d8dc; font-size: 16px; }
+
+  @media (max-width: 1100px) { .grid4 { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+  @media (max-width: 960px) { .steps, .plans { grid-template-columns: 1fr; } .plans { max-width: 560px; margin: 0 auto; } }
+  @media (max-width: 860px) { .links { display: none; } .burger { display: inline-flex; } }
+  @media (min-width: 861px) { .mnav { display: none; } }
+  @media (max-width: 600px) { .grid4 { grid-template-columns: 1fr; } }
   @media (max-width: 640px) {
-    .hero { padding-top: 64px; }
+    .hero { padding-top: 32px; }
     .demo { margin-top: 48px; }
     .sec { padding-top: 88px; }
     .card, .plan { padding: 24px; }

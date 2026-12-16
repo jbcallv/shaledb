@@ -40,6 +40,7 @@
     <span class="ok">● Totals verified</span>
   </div>
   <svg
+    class="desk"
     viewBox="0 0 1200 470"
     role="img"
     aria-label="Spreadsheets, PDFs, Word and PowerPoint files, CSVs, scanned receipts and a database flow into Shale, which finds them, learns their layout, checks the math, keeps them ready and answers with a verified table whose line items add up to the total."
@@ -81,14 +82,14 @@
       <line x1="820" y1="124" x2="1170" y2="124" stroke="#1E2127" />
       <g font-size="11" fill="#80868E"><text x="840" y="146">Vendor</text><text x="990" y="146">Date</text><text x="1150" y="146" text-anchor="end">Amount</text></g>
       {#each rows as r, i}
-        <g class="row" style="animation-delay:{4.9 + i * 0.15}s" font-size="13" fill="#D5D8DC">
+        <g class="row" style="animation-delay:{0.2 + i * 0.15}s" font-size="13" fill="#D5D8DC">
           <text x="840" y={178 + i * 32}>{r[0]}</text>
           <text x="990" y={178 + i * 32} fill="#80868E" font-size="12">{r[1]}</text>
           <text x="1150" y={178 + i * 32} text-anchor="end" font-family="JetBrains Mono, monospace" font-size="12">{r[2]}</text>
         </g>
       {/each}
       <line x1="840" y1="326" x2="1150" y2="326" stroke="#2A2E35" stroke-dasharray="3 4" />
-      <g class="row" style="animation-delay:5.7s">
+      <g class="row" style="animation-delay:1.05s">
         <text x="840" y="360" font-size="12" fill="#7FD1A0">Adds up to the invoice total ✓</text>
         <text x="1150" y="360" text-anchor="end" font-size="14" font-weight="600" fill="#ECEDEE" font-family="JetBrains Mono, monospace">$48,215.50</text>
       </g>
@@ -99,6 +100,34 @@
       {/each}
     </g>
   </svg>
+
+  <div class="mob">
+    <div class="mstep">
+      <p class="mlabel"><span>1</span> Your files</p>
+      <ul class="mfiles">
+        {#each files.slice(0, 6) as f}
+          <li><i style="background:{f.color}">{f.tag}</i>{f.name}</li>
+        {/each}
+      </ul>
+    </div>
+    <div class="arrow" aria-hidden="true"></div>
+    <div class="mstep hot">
+      <p class="mlabel"><span>2</span> Shale checks</p>
+      <ul class="mchecks">
+        {#each stages as st, i}<li style="animation-delay:{i * 0.12}s">{st[0]}</li>{/each}
+      </ul>
+    </div>
+    <div class="arrow" aria-hidden="true"></div>
+    <div class="mstep">
+      <p class="mlabel"><span>3</span> Verified output</p>
+      <table>
+        <tbody>
+          {#each rows as r}<tr><td>{r[0]}</td><td>{r[2]}</td></tr>{/each}
+        </tbody>
+        <tfoot><tr><td class="ok">Total ✓</td><td><b>$48,215.50</b></td></tr></tfoot>
+      </table>
+    </div>
+  </div>
 </div>
 
 <style>
@@ -111,13 +140,33 @@
   @keyframes flow { from { stroke-dashoffset: 438; } to { stroke-dashoffset: 0; } }
   .stage { opacity: 0; animation: stage 6s ease-in-out infinite; }
   @keyframes stage { 0% { opacity: 0; } 3%, 17% { opacity: 1; } 21%, 100% { opacity: 0; } }
-  .row { opacity: 0; animation: rowin 6s ease-out infinite; }
-  @keyframes rowin { 0% { opacity: 0; } 6%, 88% { opacity: 1; } 96%, 100% { opacity: 0; } }
+  .row { opacity: 0; animation: rowin 0.45s ease-out forwards; }
+  @keyframes rowin { from { opacity: 0; transform: translateY(4px); } to { opacity: 1; transform: none; } }
   .pulse { animation: pulse 3s ease-in-out infinite; }
   @keyframes pulse { 0%, 100% { stroke-opacity: 0.35; } 50% { stroke-opacity: 1; } }
-  @media (max-width: 640px) { .frame { padding: 10px; border-radius: 14px; } }
+  .mob { display: none; }
+  @media (max-width: 767px) {
+    .frame { padding: 14px; border-radius: 16px; }
+    .desk { display: none; }
+    .mob { display: flex; flex-direction: column; }
+  }
+  .mstep { border: 1px solid #24282f; background: #111317; border-radius: 14px; padding: 16px; }
+  .mstep.hot { border-color: rgba(240, 163, 94, 0.5); }
+  .mlabel { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: #ecedee; display: flex; align-items: center; gap: 8px; }
+  .mlabel span { width: 22px; height: 22px; border-radius: 50%; background: rgba(240, 163, 94, 0.15); color: #f0a35e; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
+  .mfiles, .mchecks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .mfiles li { display: flex; align-items: center; gap: 10px; font-size: 14px; color: #d5d8dc; }
+  .mfiles i { font-style: normal; font-size: 9px; font-weight: 700; color: #fff; width: 26px; height: 22px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .mchecks li { font-size: 14px; color: #d5d8dc; padding-left: 22px; position: relative; opacity: 0; animation: rowin 0.4s ease-out forwards; }
+  .mchecks li::before { content: '✓'; position: absolute; left: 0; color: #7fd1a0; }
+  .arrow { width: 2px; height: 22px; margin: 0 auto; background: linear-gradient(#24282f, #f0a35e); }
+  .mstep table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .mstep td { padding: 6px 0; color: #d5d8dc; border-bottom: 1px solid #1e2127; }
+  .mstep td:last-child { text-align: right; font-family: 'JetBrains Mono', monospace; font-size: 13px; }
+  .mstep tfoot td { border-bottom: 0; padding-top: 10px; }
+  .mstep .ok { color: #7fd1a0; }
   @media (prefers-reduced-motion: reduce) {
-    .flow, .stage, .row, .pulse { animation: none; }
-    .row { opacity: 1; }
+    .flow, .stage, .row, .pulse, .mchecks li { animation: none; }
+    .row, .mchecks li { opacity: 1; }
   }
 </style>

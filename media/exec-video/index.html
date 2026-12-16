@@ -1,0 +1,479 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: 'Inter'; font-weight: 400; src: url(node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2); }
+@font-face { font-family: 'Inter'; font-weight: 500; src: url(node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2); }
+@font-face { font-family: 'Inter'; font-weight: 600; src: url(node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2); }
+@font-face { font-family: 'Inter'; font-weight: 700; src: url(node_modules/@fontsource/inter/files/inter-latin-700-normal.woff2); }
+@font-face { font-family: 'JB'; font-weight: 400; src: url(node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2); }
+@font-face { font-family: 'JB'; font-weight: 500; src: url(node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2); }
+@font-face { font-family: 'JB'; font-weight: 700; src: url(node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff2); }
+
+:root {
+  --bg: #0B0E14; --surface: #141923; --surface2: #10141C; --border: #252C38;
+  --amber: #F0A35E; --text: #ECEDEE; --muted: #80868E; --green: #22C55E; --red: #EF4444;
+  --kw: #F0A35E; --str: #A5D6A7; --type: #8AB4F8; --num: #E6C07B;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1920px; height: 1080px; overflow: hidden; background: var(--bg); }
+body { font-family: 'Inter', sans-serif; color: var(--text); -webkit-font-smoothing: antialiased; }
+#stage { position: absolute; inset: 0; overflow: hidden; }
+.layer { position: absolute; inset: 0; will-change: transform, opacity; }
+
+/* backdrop */
+#glow { position: absolute; width: 1600px; height: 1600px; left: 160px; top: -700px;
+  background: radial-gradient(closest-side, rgba(240,163,94,.13), rgba(240,163,94,0)); }
+#grid { position: absolute; inset: -100px;
+  background-image: linear-gradient(rgba(255,255,255,.025) 1px, transparent 1px), linear-gradient(90deg, rgba(255,255,255,.025) 1px, transparent 1px);
+  background-size: 64px 64px;
+  mask-image: radial-gradient(ellipse at 50% 40%, #000 30%, transparent 75%); }
+
+/* watermark logo */
+#mark { position: absolute; left: 64px; top: 52px; display: flex; align-items: center; gap: 14px; }
+.logo-word { font-weight: 700; letter-spacing: -0.03em; color: var(--text); }
+.logo-word span { font-weight: 600; color: var(--muted); }
+
+/* captions */
+#cap { position: absolute; inset: 0; text-align: center; pointer-events: none; }
+.cap.bot { top: auto; bottom: 92px; }
+.cap.top { bottom: auto; top: 46px; }
+#scrim { position: absolute; left: 0; right: 0; top: 0; height: 250px; background: linear-gradient(var(--bg) 62%, rgba(11,14,20,0)); }
+#wrapScreen { position: absolute; left: 0; right: 0; top: 46px; bottom: 0; overflow: hidden; }
+.cap { position: absolute; left: 0; right: 0; }
+.cap .k { display: inline-block; font-family: 'JB'; font-size: 17px; letter-spacing: .18em; color: var(--amber); text-transform: uppercase; margin-bottom: 16px; }
+.cap .l1 { font-size: 46px; font-weight: 600; letter-spacing: -0.02em; line-height: 1.18; }
+.cap .l2 { font-size: 27px; font-weight: 400; color: #A9AEB5; margin-top: 14px; line-height: 1.4; }
+
+/* spreadsheet cards */
+.sheet { position: absolute; width: max-content; transform-origin: 0 0; background: var(--surface); border: 1px solid var(--border); border-radius: 14px;
+  box-shadow: 0 30px 80px rgba(0,0,0,.55), 0 0 0 1px rgba(255,255,255,.02) inset; overflow: hidden; }
+.sheet .bar { display: flex; align-items: center; gap: 12px; padding: 14px 18px; border-bottom: 1px solid var(--border); background: var(--surface2); }
+.xl { width: 26px; height: 26px; border-radius: 6px; background: #1D6F42; display: grid; place-items: center; font: 700 15px 'Inter'; color: #fff; }
+.sheet .fn { font: 500 17px 'JB'; color: var(--text); }
+.sheet .tab { margin-left: auto; font: 400 14px 'JB'; color: var(--muted); border: 1px solid var(--border); padding: 3px 9px; border-radius: 6px; }
+.sheet table { min-width: 100%; font-variant-ligatures: none; border-collapse: collapse; font: 400 15px 'JB'; }
+.sheet td { border-right: 1px solid #1E2430; border-bottom: 1px solid #1E2430; padding: 9px 10px; height: 38px; white-space: nowrap; color: #C9CDD2; }
+.sheet td.rn { width: 38px; text-align: center; color: #555C66; background: #0F131A; font-size: 13px; padding: 0; }
+.sheet tr.cl td { color: #555C66; background: #0F131A; font-size: 13px; text-align: center; height: 26px; padding: 0; }
+.sheet td.h { color: var(--amber); font-weight: 500; background: rgba(240,163,94,.06); }
+.sheet td.t { color: var(--muted); }
+.sheet td.r { text-align: right; }
+.sheet td.bad { color: var(--red); font-weight: 700; background: rgba(239,68,68,.10); box-shadow: inset 0 0 0 2px var(--red); }
+.sheet tr.hit td { background: rgba(240,163,94,.10); color: var(--text); }
+.sheet tr.hit td.rn { color: var(--amber); }
+
+/* terminal */
+#term { position: absolute; left: 80px; top: 236px; width: 1760px; height: 800px; background: #0E1219; border: 1px solid var(--border);
+  border-radius: 16px; box-shadow: 0 40px 120px rgba(0,0,0,.6); overflow: hidden; transform-origin: 0 0; }
+#term .tbar { height: 46px; display: flex; align-items: center; gap: 9px; padding: 0 18px; border-bottom: 1px solid var(--border); background: #121722; }
+#term .dot { width: 13px; height: 13px; border-radius: 50%; background: #2A313D; }
+#term .ttl { margin-left: 14px; font: 400 14px 'JB'; color: var(--muted); }
+#screen { position: absolute; left: 0; right: 0; top: 0; padding: 26px 30px; font: 400 18px/1.55 'JB'; font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'calt' 0; color: #C9CDD2; white-space: pre; }
+.ln { position: relative; }
+.p { color: var(--amber); }
+.cmd { color: var(--text); }
+.caret { display: inline-block; width: 10px; height: 22px; background: var(--amber); vertical-align: -4px; margin-left: 2px; }
+.o-dim { color: var(--muted); }
+.o-red { color: #F87171; }
+.o-grn { color: #4ADE80; }
+.kw { color: var(--kw); } .st { color: var(--str); } .ty { color: var(--type); } .cm { color: #5C636E; }
+
+/* highlight boxes inside terminal */
+.hl { position: absolute; border: 2px solid var(--amber); border-radius: 8px; box-shadow: 0 0 0 6px rgba(240,163,94,.12); pointer-events: none; }
+.hl.red { border-color: var(--red); box-shadow: 0 0 0 6px rgba(239,68,68,.14); }
+
+.ptag { position: absolute; transform-origin: 100% 0; translate: -100% 0; font: 500 17px 'JB'; color: #FCA5A5; background: rgba(239,68,68,.12); border: 1px solid rgba(239,68,68,.45); padding: 8px 14px; border-radius: 8px; white-space: nowrap; box-shadow: 0 12px 30px rgba(0,0,0,.4); }
+/* callout card */
+.callout { position: absolute; background: var(--surface); border: 1px solid var(--border); border-radius: 14px; padding: 22px 26px;
+  box-shadow: 0 30px 80px rgba(0,0,0,.55); }
+.callout .t { font: 600 24px 'Inter'; letter-spacing: -0.01em; }
+.callout .d { font: 400 19px/1.5 'Inter'; color: #A9AEB5; margin-top: 8px; }
+.callout .tag { font: 500 14px 'JB'; letter-spacing: .14em; text-transform: uppercase; margin-bottom: 10px; }
+
+/* ratio chart */
+#ratio { position: absolute; left: 260px; top: 250px; width: 1400px; }
+#ratio .ttl { font: 600 44px 'Inter'; letter-spacing: -0.02em; }
+#ratio .sub { font: 400 22px 'Inter'; color: var(--muted); margin-top: 10px; }
+.rrow { display: grid; grid-template-columns: 330px 1fr 130px; align-items: center; gap: 28px; margin-top: 34px; }
+.rrow .nm { font: 500 26px 'Inter'; color: var(--text); }
+.rrow .track { height: 46px; background: #121722; border-radius: 10px; border: 1px solid var(--border); overflow: hidden; }
+.rrow .fill { height: 100%; border-radius: 9px; background: linear-gradient(90deg, #B86E2E, var(--amber)); }
+.rrow .v { font: 600 34px 'Inter'; text-align: right; font-variant-numeric: tabular-nums; }
+.rrow .pv { font: 400 17px 'JB'; color: var(--muted); grid-column: 2; margin-top: -18px; }
+
+/* stat cards */
+.stat { position: absolute; width: 500px; height: 230px; background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 34px 36px; }
+.stat .big { font: 700 84px 'Inter'; letter-spacing: -0.04em; font-variant-numeric: tabular-nums; }
+.stat .lbl { font: 400 24px 'Inter'; color: #A9AEB5; margin-top: 10px; }
+
+/* end card */
+#end { text-align: center; }
+#end .line1 { font: 700 76px 'Inter'; letter-spacing: -0.035em; line-height: 1.08; }
+#end .line2 { font: 400 34px 'Inter'; color: #A9AEB5; margin-top: 26px; }
+#end .pill { display: inline-block; margin-top: 54px; font: 500 24px 'Inter'; padding: 16px 30px; border-radius: 999px; border: 1px solid rgba(240,163,94,.5); color: var(--amber); background: rgba(240,163,94,.07); }
+#end .url { font: 500 30px 'JB'; color: var(--text); margin-top: 40px; letter-spacing: .02em; }
+</style>
+</head>
+<body>
+<div id="stage">
+  <div class="layer" id="bgl"><div id="grid"></div><div id="glow"></div></div>
+  <div class="layer" id="termL"><div id="term"><div class="tbar"><span class="dot"></span><span class="dot"></span><span class="dot"></span><span class="ttl" id="ttl">~/shaledb</span></div><div id="wrapScreen"><div id="screen"></div></div></div></div>
+  <div class="layer" id="sheets"></div>
+  <div class="layer" id="over"></div>
+  <div class="layer" id="ratioL"><div id="ratio"></div></div>
+  <div class="layer" id="statsL"></div>
+  <div class="layer" id="endL"></div>
+  <div class="layer" id="scrimL"><div id="scrim"></div></div>
+  <div class="layer" id="markL"><div id="mark"></div></div>
+  <div id="cap"></div>
+  <div class="layer" id="fade" style="background:#000"></div>
+</div>
+<script src="data.js"></script>
+<script>
+const $ = (s, r = document) => r.querySelector(s);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const eio = (x) => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const eout = (x) => 1 - Math.pow(1 - x, 4);
+const lerp = (a, b, x) => a + (b - a) * x;
+const env = (t, a, b, d = .6) => Math.min(eio(seg(t, a, a + d)), 1 - eio(seg(t, b - d, b)));
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+const DUR = 108;
+const TX = 80, TY = 236, TW = 1760, TH = 800, PADX = 30, PADY = 26, BAR = 46;
+const LH = 18 * 1.55;
+const AVAIL = TH - BAR - PADY * 2;
+
+const LOGO = (h) => `<svg width="${h * 1.13}" height="${h}" viewBox="0 0 34 30"><path d="M7 4h21l-3.5 5.5H3.5z" fill="#F0A35E"/><path d="M10 11.25h21l-3.5 5.5H6.5z" fill="#F0A35E" opacity=".62"/><path d="M7 18.5h21L24.5 24H3.5z" fill="#F0A35E" opacity=".34"/></svg>`;
+$('#mark').innerHTML = `${LOGO(30)}<span class="logo-word" style="font-size:26px">shale<span>db</span></span>`;
+
+/* ---------- measure mono char width, wrap like a terminal ---------- */
+let CW = 10.8, COLS = 156;
+function measure() {
+  const m = document.createElement('span');
+  m.style.cssText = "font:400 18px 'JB'; position:absolute; visibility:hidden; white-space:pre";
+  m.textContent = 'M'.repeat(200);
+  document.body.appendChild(m);
+  CW = m.getBoundingClientRect().width / 200;
+  m.remove();
+  COLS = Math.floor((TW - PADX * 2 - 4) / CW);
+}
+
+/* ---------- spreadsheet cards ---------- */
+function sheetHTML(id, file, tab, rows, opts = {}) {
+  const ncol = Math.max(...rows.map(r => r.length));
+  const letters = 'ABCDEFG'.slice(0, ncol).split('');
+  let h = `<div class="sheet" id="${id}"><div class="bar"><span class="xl">X</span><span class="fn">${file}</span><span class="tab">${tab}</span></div><table>`;
+  h += `<tr class="cl"><td class="rn"></td>${letters.map(l => `<td>${l}</td>`).join('')}</tr>`;
+  rows.forEach((r, i) => {
+    const rc = (opts.rowClass || {})[i + 1] || '';
+    h += `<tr class="${rc}"><td class="rn">${i + 1}</td>`;
+    for (let c = 0; c < ncol; c++) {
+      const v = r[c] == null ? '' : String(r[c]);
+      const cls = ((opts.cellClass || {})[`${i + 1}:${c}`] || '') + (opts.hdr === i + 1 ? ' h' : '') + (/^[\d$.,()-]+$/.test(v) && v ? ' r' : '') + (opts.totalRow === i + 1 ? ' t' : '');
+      h += `<td class="${cls}">${esc(v)}</td>`;
+    }
+    h += '</tr>';
+  });
+  return h + '</table></div>';
+}
+$('#sheets').innerHTML =
+  sheetHTML('sA', 'mga_apex_bordereau.xlsx', 'Q4_Bordereau', [
+    ['APEX MGA HOLDINGS \u00b7 Q4 BORDEREAU', '', ''], ['Partner: Apex Specialty MGA', '', 'Quarter: 2026-Q4'], ['', '', ''],
+    ['Program', 'Written Premium', 'Incurred Losses'], ['Commercial Auto', '$1,250,000.00', '$712,500.00'], ['Cyber Liability', '$840,000.00', '$294,000.00'],
+    ['General Liability', '$960,000.00', '$528,000.00'], ['Grand Total', '$3,050,000.00', '$1,534,500.00']], { hdr: 4, totalRow: 8, w: 600 }) +
+  sheetHTML('sB', 'mga_beacon_claims.xlsx', 'LossRun', [
+    ['', 'BEACON UNDERWRITING LOSS RUN', '', '', ''], ['', 'Program Line', 'Gross Premium', 'Incurred Loss ($)', 'Claim Count'],
+    ['', 'Commercial Auto', '620000', '496000', '41'], ['', 'Inland Marine', '410000', '143500', '12'], ['', 'Total', '1030000', '639500', '53']], { hdr: 2, totalRow: 5, w: 690 }) +
+  sheetHTML('sC', 'mga_corrupt_upload.xlsx', 'LossRun', [
+    ['Program', 'Written Premium', 'Incurred Losses'], ['Commercial Auto', '$500,000.00', '$310,000.00'], ['Grand Total', '$500,000.00', '$999,999.00']],
+    { hdr: 1, totalRow: 3, cellClass: { '3:2': 'badc' }, w: 600 }) +
+  sheetHTML('sD', 'fastlane_inv.xlsx', 'Invoice', [
+    ['FASTLANE FREIGHT \u00b7 STATEMENT #FL-8821', '', ''], ['Carrier: FastLane Freight', '', ''], ['Lane', 'Shipment ID', 'Amount Billed'],
+    ['CHI-DAL', 'SHP-101', '$1,850.00'], ['CHI-DAL', 'SHP-104', '$2,290.00'], ['Total', '', '$4,140.00']], { hdr: 3, totalRow: 6, rowClass: { 5: 'hitr' }, w: 600 });
+const sA = $('#sA'), sB = $('#sB'), sC = $('#sC'), sD = $('#sD');
+const badCell = sC.querySelector('.badc');
+const hitRow = sD.querySelector('.hitr');
+function place(el, x, y, s, r, o) {
+  el.style.transform = `translate(${x}px, ${y}px) rotate(${r}deg) scale(${s})`;
+  el.style.opacity = o;
+  el.style.display = o <= 0.001 ? 'none' : 'block';
+}
+function op(el, o, ty = 0, sc = 1) {
+  el.style.opacity = o; el.style.display = o <= .001 ? 'none' : 'block';
+  el.style.transform = `translateY(${ty}px) scale(${sc})`;
+}
+
+/* ---------- captions ---------- */
+const CAPS = [
+  [0.8, 8.6, 'bot', '', 'Three partners. Three loss runs.', 'Same business data. Different headers, layouts and totals.'],
+  [9.2, 16.6, 'bot', '', 'Today, someone rekeys this by hand.', 'Or engineering spends months building a parser for every format.'],
+  [17.6, 30.6, 'top', 'Read the folder as it is', 'Shale learns each layout on its own.', 'No mapping. No pipeline. Nothing uploaded.'],
+  [31.4, 43.8, 'top', 'Ask the question', 'Loss ratio by program, across every partner.', 'One query, straight over the raw files.'],
+  [44.2, 55.0, 'top', 'Trust the answer', 'One partner\u2019s file doesn\u2019t add up, so Shale sets it aside.', 'The other partners\u2019 rows still count.'],
+  [66.4, 74.6, 'top', 'Ask again', 'The same question, answered in milliseconds.', ''],
+  [75.4, 86.6, 'top', 'Logistics', 'Which carriers billed above contract?', 'Carrier invoices joined to contract rates, straight from the files.'],
+  [87.0, 96.4, 'top', 'Audit trail', 'Every number points to the cell it came from.', 'File, tab and row, for every row returned.'],
+];
+$('#cap').innerHTML = CAPS.map((c, i) => `<div class="cap ${c[2]}" id="cap${i}">${c[3] ? `<div class="k">${c[3]}</div><br>` : ''}<div class="l1">${c[4]}</div>${c[5] ? `<div class="l2">${c[5]}</div>` : ''}</div>`).join('');
+
+/* ---------- terminal content ---------- */
+function hlShql(line) {
+  let s = esc(line);
+  s = s.replace(/"(.*?)"/g, '\u0001$1\u0002');
+  s = s.replace(/\b(WITH|FROM|MODE|QUARANTINE|EXTRACT|AGGREGATE|SUM|AS|BY|ORDER|DESC|JOIN|ON|AND|WHERE|PROVENANCE|source)\b/g, '<span class="kw">$1</span>');
+  s = s.replace(/\b(STRING|CURRENCY)\b/g, '<span class="ty">$1</span>');
+  return s.replace(/\u0001/g, '<span class="st">"').replace(/\u0002/g, '"</span>');
+}
+function colorLine(chunk, src) {
+  const e = esc(chunk);
+  if (src.startsWith('[quarantine]')) return `<span class="o-red">${e}</span>`;
+  if (src.startsWith('[shale]')) return `<span class="o-dim">${e.replace(/(elapsed=\d+ms)/, '<span class="o-grn">$1</span>')}</span>`;
+  if (src.startsWith('+')) return `<span class="o-dim">${e}</span>`;
+  if (src.startsWith('template=')) return e.replace(/^(template=\w+)/, '<span class="o-dim">$1</span>');
+  if (src.trim().startsWith('columns:')) return e.replace(/(\w+):(String|Currency|Int)/g, '<span style="color:var(--text)">$1</span><span class="o-dim">:</span><span class="ty">$2</span>');
+  return e.replace(/\|/g, '<span class="o-dim">|</span>');
+}
+// returns [{html, src, raw}]
+function wrapOut(lines, mode) {
+  const out = [];
+  for (const l of lines) {
+    if (mode === 'shql') { out.push({ html: hlShql(l) || ' ', src: l, raw: l }); continue; }
+    if (l.length <= COLS) { out.push({ html: colorLine(l, l) || ' ', src: l, raw: l }); continue; }
+    for (let i = 0; i < l.length; i += COLS) { const c = l.slice(i, i + COLS); out.push({ html: colorLine(c, l), src: l, raw: c }); }
+  }
+  return out;
+}
+let SCREENS;
+function buildScreens() {
+  SCREENS = [
+    { from: 17.0, to: 31.2, items: [
+      { at: 18.4, cmd: 'ls examples/industries/insurance/data', cps: 30 },
+      { at: 20.0, out: wrapOut(['mga_apex_bordereau.xlsx    mga_beacon_claims.xlsx    mga_corrupt_upload.xlsx']), stagger: 0 },
+      { at: 21.4, cmd: 'shale schemas ./examples/industries/insurance/data', cps: 30 },
+      { at: 23.6, out: wrapOut(D.schemas), stagger: .18 },
+    ]},
+    { from: 31.2, to: 60, items: [
+      { at: 32.0, cmd: 'cat examples/industries/insurance/loss_ratio_by_program.shql', cps: 34 },
+      { at: 34.0, out: wrapOut(D.lossShql.split('\n'), 'shql'), stagger: .07 },
+      { at: 38.2, cmd: 'shale run examples/industries/insurance/loss_ratio_by_program.shql', cps: 34 },
+      { at: 40.6, out: wrapOut(D.lossOut1), stagger: .09 },
+    ]},
+    { from: 60, to: 75.2, items: [
+      { at: 66.8, cmd: 'shale run examples/industries/insurance/loss_ratio_by_program.shql', cps: 40 },
+      { at: 68.7, out: wrapOut(D.lossOut2), stagger: .05 },
+    ]},
+    { from: 75.2, to: 200, items: [
+      { at: 76.2, cmd: 'shale run examples/industries/logistics-3pl/rate_overbilling.shql', cps: 36 },
+      { at: 78.4, out: wrapOut(D.obOut), stagger: .1 },
+    ]},
+  ];
+  // absolute line index for each output line
+  for (const sc of SCREENS) { let n = 0; for (const it of sc.items) { it.idx = n; n += it.cmd ? 1 : it.out.length; } }
+}
+// render screen: returns content height (fractional) for scrolling
+function renderScreen(sc, t) {
+  let html = '', h = 0;
+  for (let i = 0; i < sc.items.length; i++) {
+    const it = sc.items[i];
+    if (t < it.at) {
+      if (it.cmd && (i === 0 || !sc.items[i - 1].cmd)) {
+        // idle prompt with blinking caret
+        const blink = (Math.floor(t * 1.8) % 2) ? 1 : .2;
+        html += `<div class="ln"><span class="p">\u276f </span><span class="caret" style="opacity:${blink}"></span></div>`; h += LH;
+      }
+      break;
+    }
+    if (it.cmd) {
+      const n = Math.floor((t - it.at) * it.cps);
+      const done = n >= it.cmd.length;
+      const next = sc.items[i + 1];
+      const showCaret = !done || !next || t < next.at - .25;
+      html += `<div class="ln"><span class="p">\u276f </span><span class="cmd">${esc(it.cmd.slice(0, n))}</span>${showCaret ? '<span class="caret"></span>' : ''}</div>`; h += LH;
+    } else {
+      it.out.forEach((l, k) => {
+        const p = eout(seg(t, it.at + k * it.stagger, it.at + k * it.stagger + .35));
+        if (p <= 0) return;
+        html += `<div class="ln" style="opacity:${p};transform:translateY(${(1 - p) * 8}px)">${l.html}</div>`;
+        h += LH * Math.min(1, p * 1.6);
+      });
+    }
+  }
+  return { html, h };
+}
+
+/* ---------- overlays ---------- */
+$('#over').innerHTML = `
+  <svg id="link" width="1920" height="1080" style="position:absolute;left:0;top:0;overflow:visible"><path id="linkP" fill="none" stroke="#F0A35E" stroke-width="2.5" stroke-dasharray="6 7"/><circle id="linkC" r="6" fill="#F0A35E"/></svg>
+  <div class="hl" id="hlS"></div>
+  <div class="ptag" id="pt0">parse_apex.py</div><div class="ptag" id="pt1">parse_beacon.py</div><div class="ptag" id="pt2">parse_partner_3.py</div>
+  <div class="hl red" id="hlQ"></div>
+  <div class="hl" id="hlT"></div>
+  <div class="hl" id="hlP"></div>
+  <div class="callout" id="coQ" style="left:1000px; top:430px; width:640px">
+    <div class="tag" style="color:var(--red)">Quarantined, not counted</div>
+    <div class="t">Rows add up to $310,000.<br>The file\u2019s own total says $999,999.</div>
+    <div class="d">Shale checks every file against its own totals. A file that fails is set aside with the exact cell, so one bad upload can\u2019t skew the board number.</div></div>
+  <div class="callout" id="coOB" style="width:360px; padding:18px 22px">
+    <div class="tag" style="color:var(--amber); margin-bottom:8px">Billed over contract</div>
+    <div style="display:flex; justify-content:space-between; align-items:baseline"><span class="t" style="font-size:30px">+$440</span><span style="font:400 20px 'Inter'; color:var(--muted)">FastLane \u00b7 23.8%</span></div>
+    <div style="display:flex; justify-content:space-between; align-items:baseline; margin-top:6px"><span class="t" style="font-size:30px">+$265</span><span style="font:400 20px 'Inter'; color:var(--muted)">Ridgeway \u00b7 18.7%</span></div></div>
+  <div class="stat" id="stA" style="left:400px; top:380px"><div class="big" id="stAv"></div><div class="lbl">First read of 3 raw files</div></div>
+  <div class="stat" id="stB" style="left:1020px; top:380px"><div class="big" id="stBv" style="color:var(--amber)"></div><div class="lbl">Asked again, from cache</div></div>
+  <div id="stRow" style="position:absolute; left:0; right:0; top:690px; text-align:center; font:500 26px 'Inter'; color:#A9AEB5"></div>
+`;
+const sp = '<span style="color:#3A414D; margin:0 22px">/</span>';
+$('#stRow').innerHTML = `No parser written${sp}Runs inside your network${sp}Every file checked against its own totals`;
+
+const RATIOS = D.lossRows.map(r => ({ name: r[0], prem: r[1], loss: r[2], ratio: r[2] / r[1] }));
+const k$ = (v) => v >= 1e6 ? '$' + (v / 1e6).toFixed(2) + 'M' : '$' + ((v / 1e3) % 1 ? (v / 1e3).toFixed(1) : (v / 1e3)) + 'k';
+$('#ratio').innerHTML = `<div class="ttl">Loss ratio by program</div><div class="sub">Incurred losses \u00f7 written premium, from the rows Shale returned. Quarantined file excluded.</div>` +
+  RATIOS.map((r, i) => `<div class="rrow" id="rr${i}"><div class="nm">${r.name}</div><div class="track"><div class="fill" id="rf${i}"></div></div><div class="v" id="rv${i}"></div>
+  <div class="pv">${k$(r.loss)} losses on ${k$(r.prem)} premium</div></div>`).join('');
+
+$('#endL').innerHTML = `<div id="end" style="position:absolute; left:0; right:0; top:236px">
+  <div><div style="display:inline-flex; align-items:center; gap:18px; margin-bottom:60px">${LOGO(56)}<span class="logo-word" style="font-size:52px">shale<span>db</span></span></div></div>
+  <div class="line1">Query all of your messy files<br>directly, today.</div>
+  <div class="line2">No ETL project. No custom parsers.</div>
+  <div><div class="pill">3-week proof of concept, inside your environment</div></div>
+  <div class="url">shaledb.com</div></div>`;
+
+/* ---------- camera ---------- */
+const term = $('#term');
+let cam = { x: 0, y: 0, s: 1 }, scroll = 0;
+const BASE = { s: .96, x: TW * .02, y: 0 };
+// terminal-local box for wrapped line range
+function lineBox(idx, n, colA, colB) {
+  return { x: PADX + colA * CW - 8, y: BAR + PADY + idx * LH - scroll - 4, w: (colB - colA) * CW + 16, h: n * LH + 8 };
+}
+function toScreen(b, c = cam) { return { x: TX + c.x + b.x * c.s, y: TY + c.y + b.y * c.s, w: b.w * c.s, h: b.h * c.s }; }
+function focusCam(b, s, cx, cy) { return { s, x: cx - TX - (b.x + b.w / 2) * s, y: cy - TY - (b.y + b.h / 2) * s }; }
+function setBox(el, b, o) {
+  const s = toScreen(b);
+  Object.assign(el.style, { left: s.x + 'px', top: s.y + 'px', width: s.w + 'px', height: s.h + 'px', opacity: o, display: o <= .001 ? 'none' : 'block' });
+}
+function lerpCam(a, b, p) { return { x: lerp(a.x, b.x, p), y: lerp(a.y, b.y, p), s: lerp(a.s, b.s, p) }; }
+
+/* ---------- main render ---------- */
+let ready = false;
+const W = {};
+window.setup = function () { measure(); buildScreens(); [sA, sB, sC, sD].forEach(e => { e.style.display = 'block'; W[e.id] = e.offsetWidth; }); ready = true; };
+window.render = function (t) {
+  if (!ready) setup();
+  $('#fade').style.opacity = 1 - Math.min(eio(seg(t, 0, .9)), 1 - eio(seg(t, DUR - 1.4, DUR)));
+  $('#glow').style.transform = `translate(${Math.sin(t / 9) * 60}px, ${Math.cos(t / 11) * 40}px)`;
+  $('#grid').style.transform = `translate(${-(t * 4) % 64}px, ${-(t * 2) % 64}px)`;
+  op($('#mark'), Math.min(eio(seg(t, 9.5, 11)), 1 - eio(seg(t, 96.6, 97.4))) * .8);
+
+  CAPS.forEach((c, i) => op($('#cap' + i), env(t, c[0], c[1], .55), (1 - eout(seg(t, c[0], c[0] + .8))) * (c[2] === 'top' ? -14 : 18)));
+
+  /* sheets, scene 1 */
+  const fanIn = (d) => eout(seg(t, .9 + d, 2.5 + d));
+  const fly = eio(seg(t, 16.0, 17.3));
+  const dim = eio(seg(t, 9.0, 10.0));
+  const sOp = (d) => fanIn(d) * (1 - fly) * (1 - dim * .5);
+  if (t < 20) {
+    const gap = 28, raw = W.sA + W.sB + W.sC;
+    const S1 = Math.min(.8, (1920 - 120 - gap * 2) / raw);
+    const ws = [W.sA, W.sB, W.sC].map(w => w * S1);
+    const total = ws[0] + ws[1] + ws[2] + gap * 2;
+    const x0 = (1920 - total) / 2, x1 = x0 + ws[0] + gap, x2 = x1 + ws[1] + gap;
+    place(sA, x0 - fly * 260, lerp(330, 282, fanIn(0)) - fly * 60, S1 - fly * .06, lerp(-5, -2.5, fanIn(0)), sOp(0));
+    place(sB, x1, lerp(410, 362, fanIn(.35)) + fly * 220, S1 - fly * .06, lerp(4, 1.5, fanIn(.35)), sOp(.35));
+    place(sC, x2 + fly * 260, lerp(300, 252, fanIn(.7)) - fly * 60, S1 - fly * .06, lerp(6, 3, fanIn(.7)), sOp(.7));
+    const tagY = [282, 362, 252], tagX = [x0 + ws[0], x1 + ws[1], x2 + ws[2]];
+    [0, 1, 2].forEach(i => { const e = $('#pt' + i); const o = env(t, 10.6 + i * .5, 16.2, .5);
+      e.style.left = (tagX[i] - 40) + 'px'; e.style.top = (tagY[i] - 46) + 'px'; op(e, o, (1 - eout(seg(t, 10.6 + i * .5, 11.4 + i * .5))) * 12); });
+  } else {
+    place(sA, 0, 0, 1, 0, 0); place(sB, 0, 0, 1, 0, 0); [0, 1, 2].forEach(i => op($('#pt' + i), 0));
+    const cIn = eout(seg(t, 46.6, 47.9)), cOut = eio(seg(t, 54.2, 55.2));
+    place(sC, 300 + (1 - cIn) * -50, 420, 1, 0, cIn * (1 - cOut));
+  }
+  badCell.classList.toggle('bad', (t > 6 && t < 9.4) || t > 48.0);
+
+  const dIn = eout(seg(t, 89.4, 90.8)), dOut = eio(seg(t, 96.0, 97.0));
+  place(sD, 1840 - W.sD * .9 + (1 - dIn) * 60, 600, .9, 0, dIn * (1 - dOut));
+  hitRow.classList.toggle('hit', t > 91.0);
+
+  /* terminal visibility */
+  const tOp = t < 60 ? eout(seg(t, 17.0, 18.2)) * (1 - eio(seg(t, 54.6, 55.6))) : eout(seg(t, 65.8, 66.8)) * (1 - eio(seg(t, 96.4, 97.4)));
+  const sc = SCREENS.find(s => t >= s.from && t < s.to) || SCREENS[0];
+  const r = renderScreen(sc, t);
+  $('#screen').innerHTML = r.html;
+  scroll = Math.max(0, r.h - AVAIL);
+  $('#screen').style.transform = `translateY(${-scroll}px)`;
+
+  /* camera keys: [time, cam] */
+  const qItem = SCREENS[1].items[3];
+  const qK = qItem.out.findIndex(l => l.src.startsWith('[quarantine]'));
+  const qN = qItem.out.filter(l => l.src.startsWith('[quarantine]')).length;
+  const qBox = lineBox(qItem.idx + qK, qN, 0, COLS);
+  const obItem = SCREENS[3].items[1];
+  const hdr = obItem.out.findIndex(l => l.raw.includes('contract_rate'));
+  const hdrRaw = obItem.out[hdr].raw;
+  const cA = hdrRaw.indexOf('| contract_rate'), cB = hdrRaw.indexOf('| _provenance') + 1;
+  const tBox = lineBox(obItem.idx + hdr, 4, cA, cB);
+  const pRaw = obItem.out[hdr + 2].raw;
+  const pA = pRaw.indexOf('./examples'), pB = pRaw.lastIndexOf(' |');
+  const pBox = lineBox(obItem.idx + hdr + 2, 1, pA, pB);
+  const camQ = focusCam(qBox, 1.0, 960, 720);
+  const camT = focusCam(tBox, 1.45, 820, 560);
+  const camP = focusCam(pBox, 1.05, 640, 470);
+  const K = [[0, BASE], [44.2, BASE], [45.6, camQ], [60, camQ], [60.01, BASE], [82.2, BASE], [83.8, camT], [88.6, camT], [90.2, camP], [200, camP]];
+  let k = K.findIndex(q => q[0] > t); if (k < 1) k = K.length - 1;
+  cam = lerpCam(K[k - 1][1], K[k][1], eio(seg(t, K[k - 1][0], K[k][0])));
+  term.style.transform = `translate(${cam.x}px, ${cam.y}px) scale(${cam.s})`;
+  let dimT = 1 - .72 * env(t, 46.4, 55.0, .7) - .82 * env(t, 70.0, 75.2, .5);
+  $('#termL').style.opacity = tOp * dimT;
+  $('#termL').style.display = tOp <= .001 ? 'none' : 'block';
+  $('#scrimL').style.opacity = tOp;
+
+  /* highlights */
+  const sItem = SCREENS[0].items[3];
+  setBox($('#hlS'), lineBox(sItem.idx, sItem.out.length, 0, Math.max(...sItem.out.map(l => l.raw.length))), env(t, 26.2, 30.6, .5));
+  setBox($('#hlQ'), qBox, env(t, 44.8, 46.8, .4));
+  op($('#coQ'), env(t, 47.4, 54.8, .5), (1 - eout(seg(t, 47.4, 48.4))) * 16);
+  setBox($('#hlT'), tBox, env(t, 84.0, 88.6, .45));
+  const ts = toScreen(tBox);
+  const co = $('#coOB'); co.style.left = (ts.x + ts.w - 360) + 'px'; co.style.top = (ts.y + ts.h + LH * cam.s * 1.6 + 20) + 'px';
+  op(co, env(t, 84.8, 88.6, .45), (1 - eout(seg(t, 84.8, 85.6))) * 14);
+  setBox($('#hlP'), pBox, env(t, 90.2, 96.4, .45));
+  // connector from provenance box to highlighted invoice row
+  const ps = toScreen(pBox), hr = hitRow.getBoundingClientRect();
+  const x1 = ps.x + ps.w + 2, y1 = ps.y + ps.h / 2, x2 = hr.left - 4, y2 = hr.top + hr.height / 2;
+  const lp = eio(seg(t, 91.0, 92.0)) * (1 - eio(seg(t, 95.8, 96.4)));
+  const mx = Math.max(x1 + 60, (x1 + x2) / 2);
+  const path = `M${x1},${y1} C${mx},${y1} ${mx - 40},${y2} ${x2},${y2}`;
+  const P = $('#linkP'); P.setAttribute('d', path);
+  const L = P.getTotalLength(); P.style.strokeDasharray = `${L * lp} ${L}`;
+  P.style.opacity = lp > 0 ? 1 - eio(seg(t, 95.8, 96.4)) : 0;
+  const c = $('#linkC'); c.setAttribute('cx', x2); c.setAttribute('cy', y2); c.style.opacity = eio(seg(t, 91.8, 92.1)) * (1 - eio(seg(t, 95.8, 96.4)));
+
+  /* ratio chart */
+  const rIn = env(t, 55.6, 65.8, .7);
+  $('#ratioL').style.opacity = rIn; $('#ratioL').style.display = rIn <= .001 ? 'none' : 'block';
+  $('#ratio').style.transform = `translateY(${(1 - eout(seg(t, 55.6, 56.8))) * 24}px)`;
+  RATIOS.forEach((q, i) => {
+    const g = eout(seg(t, 57.2 + i * .45, 59.2 + i * .45));
+    $('#rf' + i).style.width = (q.ratio * 100 * g) + '%';
+    $('#rv' + i).textContent = (q.ratio * 100 * g).toFixed(1) + '%';
+    $('#rr' + i).style.opacity = eout(seg(t, 56.4 + i * .3, 57.3 + i * .3));
+  });
+
+  /* stats */
+  const stO = env(t, 70.2, 75.0, .5);
+  op($('#stA'), stO, (1 - eout(seg(t, 70.2, 71.0))) * 20);
+  op($('#stB'), stO, (1 - eout(seg(t, 70.6, 71.4))) * 20);
+  $('#stAv').textContent = Math.round(D.coldMs * eout(seg(t, 70.4, 71.4))) + ' ms';
+  $('#stBv').textContent = Math.round(D.warmMs * eout(seg(t, 70.8, 71.8))) + ' ms';
+  op($('#stRow'), env(t, 71.6, 75.0, .5));
+
+  /* end card */
+  const eo = eio(seg(t, 97.2, 98.4));
+  $('#endL').style.opacity = eo; $('#endL').style.display = eo <= .001 ? 'none' : 'block';
+  [...$('#end').children].forEach((ch, i) => { const q = eout(seg(t, 97.4 + i * .4, 98.8 + i * .4)); ch.style.opacity = q; ch.style.transform = `translateY(${(1 - q) * 22}px)`; });
+};
+</script>
+</body>
+</html>

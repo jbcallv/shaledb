@@ -27,6 +27,14 @@
 
 **ShaleDB** is an open-source, zero-ETL query and verification engine written in Rust. Point it at messy spreadsheets, multi-page PDFs, Word docs, PowerPoint decks, CSV/JSON exports, scanned receipts, or live PostgreSQL tables and query them directly at rest with **ShaleQL** — or verify and stream clean rows straight into Postgres, Parquet, or CSV with **\$0 LLM cost**.
 
+<p align="center">
+  <a href="media/demos/exec_walkthrough_1080p.mp4">
+    <img src="docs/assets/exec_walkthrough_poster.jpg" alt="Watch the 2-minute walkthrough: messy partner spreadsheets to a verified, cell-audited answer with no ETL" width="100%" />
+  </a>
+</p>
+
+<p align="center"><sub>2-minute walkthrough: three partners' loss runs in different layouts, one query, the bad file quarantined, and every number traced to its source cell.</sub></p>
+
 * **Layout discovery & auto-mapping** (`shale schemas`, `EXTRACT *`, orthogonal concept vectors, algebraic proofs). [Docs](https://docs.shaledb.com/docs/shaleql)
 * **Mathematical verification** (`TotalCheck` proving `SUM(line_items) == TOTAL` to the cent + cell-level `_provenance`). [Docs](https://docs.shaledb.com/docs/shaleql)
 * **Sub-2ms warm execution** (`redb` binary stat-index, Arrow IPC shards, compacted Parquet, DataFusion 56). [Docs](https://docs.shaledb.com/docs/introduction)
@@ -40,7 +48,7 @@
 </p>
 
 <p align="center">
-  <sub>Full 1080p MP4s: <a href="media/demos/clip1_euses_809_files.mp4">809 Real Corporate Spreadsheets (14ms warm)</a> · <a href="media/demos/clip2_quarantine_postgres_sync.mp4">Quarantine + Incremental Sync (2ms)</a></sub>
+  <sub>Full 1080p MP4s: <a href="media/demos/exec_walkthrough_1080p.mp4">Executive Walkthrough (2 min)</a> · <a href="media/demos/clip1_euses_809_files.mp4">809 Real Corporate Spreadsheets (14ms warm)</a> · <a href="media/demos/clip2_quarantine_postgres_sync.mp4">Quarantine + Incremental Sync (2ms)</a></sub>
 </p>
 
 ### 60-Second Try

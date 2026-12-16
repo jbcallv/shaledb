@@ -1,0 +1,8 @@
+{
+  "name": "shaledb-exec-video",
+  "private": true,
+  "dependencies": {
+    "@fontsource/inter": "5.0.18",
+    "@fontsource/jetbrains-mono": "5.0.20"
+  }
+}

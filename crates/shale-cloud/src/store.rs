@@ -321,6 +321,16 @@ impl CloudStore {
         }
     }
 
+    pub async fn get_workspace_subscription_id(&self, ws_id: &str) -> Result<Option<String>> {
+        match self {
+            Self::Pg(pg) => pg.get_workspace_subscription_id(ws_id).await,
+            Self::Local(l) => {
+                let d = l.mem.lock().unwrap();
+                Ok(d.workspaces.get(ws_id).and_then(|w| w.stripe_subscription_id.clone()))
+            }
+        }
+    }
+
     pub async fn list_connections(&self, ws_id: &str) -> Result<Vec<Connection>> {
         match self {
             Self::Pg(pg) => pg.list_connections(ws_id).await,

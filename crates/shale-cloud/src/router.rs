@@ -9,8 +9,9 @@ use crate::oauth::{
 };
 use crate::store::CloudStore;
 use crate::syncer::{
-    delete_source_cache, execute_user_query, provider_for_uri, rerun_quarantine_item, run_destination,
-    run_workspace_sync_all, sync_workspace_source, test_postgres_connection,
+    delete_source_cache, execute_user_query, has_parent_traversal, provider_for_uri,
+    rerun_quarantine_item, run_destination, run_workspace_sync_all, sync_workspace_source,
+    test_postgres_connection,
 };
 use chrono::{Duration, Utc};
 use serde::Deserialize;
@@ -125,7 +126,7 @@ impl HttpResp {
 }
 
 pub async fn handle_tcp(mut stream: TcpStream, state: Arc<AppState>) {
-    let Ok(Some(req)) = read_http(&mut stream).await else { return };
+    let Ok(Ok(Some(req))) = tokio::time::timeout(StdDuration::from_secs(15), read_http(&mut stream)).await else { return };
     let origin = req.headers.get("origin").cloned();
     let resp = dispatch(&state, req).await;
     let _ = write_http(&mut stream, &state.cfg, origin.as_deref(), resp).await;
@@ -228,7 +229,7 @@ async fn dispatch(state: &AppState, req: HttpReq) -> HttpResp {
             };
         }
         ("POST", "/billing/checkout") => {
-            return match create_checkout_session(&state.cfg, &state.store, &me).await {
+            return match create_checkout_session(&state.cfg, &state.store, &state.billing_cache, &me).await {
                 Ok(url) => HttpResp::json(200, &json!({ "url": url })),
                 Err(e) => HttpResp::err(400, &e.to_string()),
             };
@@ -382,10 +383,7 @@ fn origin_allowed(origin: &str, cfg: &CloudConfig) -> bool {
     {
         return true;
     }
-    if cfg.local_mode || orig.starts_with("http://localhost:") || orig.starts_with("http://127.0.0.1:") {
-        return true;
-    }
-    false
+    cfg.local_mode && (orig.starts_with("http://localhost:") || orig.starts_with("http://127.0.0.1:"))
 }
 
 #[derive(Deserialize)]
@@ -617,6 +615,9 @@ async fn handle_add_source(state: &AppState, me: &Me, req: &HttpReq) -> HttpResp
     if !matches!(body.schedule.as_str(), "manual" | "hourly" | "daily") {
         return HttpResp::err(400, "Invalid schedule");
     }
+    if (!state.cfg.local_mode || shale_connectors::is_remote_uri(&body.uri)) && has_parent_traversal(&body.uri) {
+        return HttpResp::err(400, "Source URI cannot contain '..' path segments");
+    }
     let provider = if let Some(p) = provider_for_uri(&body.uri) {
         let Ok(Some(conn)) = state.store.get_connection(&me.workspace.id, &body.connection_id).await else {
             return HttpResp::err(400, "Connection not found in this workspace");
@@ -773,7 +774,7 @@ async fn handle_create_destination(state: &AppState, me: &Me, req: &HttpReq) -> 
     {
         return HttpResp::err(400, "Saved query already contains an INTO clause; remove INTO to attach a Postgres destination");
     }
-    if let Err(e) = test_postgres_connection(&body.connection_string).await {
+    if let Err(e) = test_postgres_connection(&body.connection_string, state.cfg.local_mode).await {
         return HttpResp::err(400, &e.to_string());
     }
     let Ok(enc) = state.crypto.encrypt(&body.connection_string) else {

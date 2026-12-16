@@ -272,3 +272,109 @@ fn friendly_workspace_names_avoid_webmail_domains() {
     assert_eq!(default_workspace_name("alex@yahoo.com", None), "alex's Workspace");
     assert_eq!(default_workspace_name("ada@acme.com", Some("Ada Lovelace")), "acme.com");
 }
+
+#[test]
+fn stripe_period_end_reads_legacy_and_item_level() {
+    use shale_cloud::billing::extract_period_end;
+    let legacy = json!({ "current_period_end": 1800000000 });
+    let modern = json!({ "items": { "data": [{ "current_period_end": 1800000000 }] } });
+    assert!(extract_period_end(&legacy).is_some());
+    assert_eq!(extract_period_end(&legacy), extract_period_end(&modern));
+}
+
+#[test]
+fn ssrf_and_traversal_guards_block_internal_hosts_and_dotdot() {
+    use shale_cloud::syncer::{validate_public_pg_target, validate_query_sources};
+    for bad in [
+        "postgres://u:p@127.0.0.1:5432/db",
+        "postgres://u:p@10.0.1.5:5432/db",
+        "postgres://u:p@169.254.169.254:5432/db",
+        "postgres://u:p@192.168.1.10:5432/db",
+        "postgres://u:p@172.16.0.4:5432/db",
+        "postgres://u:p@localhost:5432/db",
+        "postgres://u:p@[::1]:5432/db",
+    ] {
+        assert!(validate_public_pg_target(bad, false).is_err(), "expected {bad} blocked");
+    }
+    assert!(validate_public_pg_target("postgres://u:p@ep-cool.us-east-2.aws.neon.tech:5432/db?sslmode=require", false).is_ok());
+    assert!(validate_public_pg_target("postgres://u:p@localhost:5432/db", true).is_ok());
+
+    let sources = vec![Source {
+        id: "s1".into(),
+        connection_id: "c1".into(),
+        provider: "dropbox".into(),
+        name: "Fin".into(),
+        uri: "dropbox:///finance".into(),
+        include_subfolders: true,
+        schedule: "hourly".into(),
+        file_count: 1,
+        quarantined_count: 0,
+        last_sync_at: None,
+        status: "ok".into(),
+    }];
+    assert!(validate_query_sources(r#"FROM source("dropbox:///finance/../secret") EXTRACT { a: string }"#, &sources, false).is_err());
+    assert!(validate_query_sources(r#"FROM source("dropbox:///finance/%2e%2e/secret") EXTRACT { a: string }"#, &sources, false).is_err());
+    assert!(validate_query_sources(
+        r#"FROM source("dropbox:///finance/q1") EXTRACT { a: string } INTO postgres("postgres://u:p@10.0.0.2:5432/db", table = "t", mode = "sync")"#,
+        &sources,
+        false,
+    ).is_err());
+}
+
+#[tokio::test]
+async fn stale_subscription_delete_does_not_lock_out_active_workspace() {
+    let dir = tempdir().unwrap();
+    let mut cfg = CloudConfig::from_env(dir.path().to_path_buf(), "http://127.0.0.1:18080".into(), false);
+    cfg.stripe_webhook_secret = Some("whsec_test".into());
+    let crypto = Crypto::from_config(
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "000102030405060708090a0b0c0d0e0f",
+        dir.path(),
+        false,
+    )
+    .unwrap();
+    let store = CloudStore::open(None, dir.path()).await.unwrap();
+    store
+        .upsert_user_identity("u1", "w1", "ext1", "id1", "a@acme.com", None, "email", "a@acme.com")
+        .await
+        .unwrap();
+    store
+        .update_workspace_billing("w1", "cloud", Some("sub_active_new"), None, false)
+        .await
+        .unwrap();
+
+    let state = AppState::new(cfg, store, crypto);
+
+    // Checkout blocked when already on active plan
+    assert!(shale_cloud::billing::create_checkout_session(
+        &state.cfg,
+        &state.store,
+        &state.billing_cache,
+        &state.store.upsert_user_identity("u1", "w1", "ext1", "id1", "a@acme.com", None, "email", "a@acme.com").await.map(|(u, w)| shale_cloud::models::Me { user: u, workspace: w }).unwrap(),
+    ).await.is_err());
+
+    // Old cancelled sub deleted webhook must NOT downgrade sub_active_new
+    let body = serde_json::to_vec(&json!({
+        "type": "customer.subscription.deleted",
+        "data": { "object": { "id": "sub_old_cancelled", "metadata": { "workspace_id": "w1" } } }
+    }))
+    .unwrap();
+    let ts = chrono::Utc::now().timestamp();
+    let msg = format!("{ts}.{}", String::from_utf8_lossy(&body));
+    let key = hmac::Key::new(hmac::HMAC_SHA256, b"whsec_test");
+    let tag = hmac::sign(&key, msg.as_bytes());
+    let hex_tag: String = tag.as_ref().iter().map(|b| format!("{b:02x}")).collect();
+    let sig_hdr = format!("t={ts},v1={hex_tag}");
+
+    shale_cloud::billing::handle_stripe_webhook(
+        &state.cfg,
+        &state.store,
+        &state.billing_cache,
+        &sig_hdr,
+        &body,
+    )
+    .await
+    .unwrap();
+
+    assert_eq!(state.store.get_workspace_subscription_id("w1").await.unwrap().as_deref(), Some("sub_active_new"));
+}

@@ -493,6 +493,17 @@ impl PgStore {
         Ok(())
     }
 
+    pub async fn get_workspace_subscription_id(&self, ws_id: &str) -> Result<Option<String>> {
+        let mut guard = self.client().await?;
+        let tx = self.ws_tx(&mut guard, ws_id).await?;
+        let row = tx
+            .query_opt("SELECT stripe_subscription_id FROM workspaces WHERE id = $1", &[&ws_id])
+            .await
+            .map_err(pg_err)?;
+        tx.commit().await.map_err(pg_err)?;
+        Ok(row.and_then(|r| r.get(0)))
+    }
+
     pub async fn update_workspace_billing(
         &self,
         ws_id: &str,

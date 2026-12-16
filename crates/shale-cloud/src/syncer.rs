@@ -6,21 +6,127 @@ use crate::store::CloudStore;
 use chrono::{DateTime, Duration, Utc};
 use serde_json::{json, Value as JsonVal};
 use shale_connectors::{is_remote_uri, CloudAuth};
-use shale_lang::{parse_query, QueryAst, SourceTarget};
+use shale_lang::{parse_query, QueryAst, SinkKind, SourceTarget};
 use shale_types::{Result, ShaleError};
 use std::collections::BTreeSet;
 use std::fs;
+use std::net::{IpAddr, ToSocketAddrs};
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration as StdDuration;
 
+pub fn has_parent_traversal(uri: &str) -> bool {
+    uri.split(['/', '\\', '?'])
+        .any(|seg| matches!(seg.to_ascii_lowercase().as_str(), ".." | "%2e%2e" | ".%2e" | "%2e."))
+}
+
+pub fn validate_public_pg_target(dsn: &str, local_mode: bool) -> Result<()> {
+    if local_mode {
+        return Ok(());
+    }
+    let hosts = extract_pg_hosts(dsn);
+    if hosts.is_empty() {
+        return Err(ShaleError::Engine("Postgres destination URI missing host".into()));
+    }
+    for host in hosts {
+        let lower = host.trim().trim_matches(['[', ']']).to_ascii_lowercase();
+        if lower.is_empty()
+            || lower == "localhost"
+            || lower.ends_with(".local")
+            || lower.ends_with(".internal")
+            || lower.ends_with(".localhost")
+        {
+            return Err(ShaleError::Engine(format!(
+                "Private or loopback Postgres host is not allowed in hosted mode: '{host}'"
+            )));
+        }
+        if let Ok(ip) = lower.parse::<IpAddr>() {
+            if is_non_public_ip(ip) {
+                return Err(ShaleError::Engine(format!(
+                    "Private or loopback Postgres address is not allowed in hosted mode: '{host}'"
+                )));
+            }
+        } else if let Ok(addrs) = (lower.as_str(), 5432).to_socket_addrs() {
+            for sa in addrs {
+                if is_non_public_ip(sa.ip()) {
+                    return Err(ShaleError::Engine(format!(
+                        "Postgres host '{host}' resolves to a private or loopback address"
+                    )));
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+fn extract_pg_hosts(dsn: &str) -> Vec<String> {
+    if let Ok(u) = url::Url::parse(dsn)
+        && let Some(h) = u.host_str()
+    {
+        return h
+            .split(',')
+            .map(|s| s.split(':').next().unwrap_or("").trim().to_string())
+            .filter(|s| !s.is_empty())
+            .collect();
+    }
+    for part in dsn.split_whitespace() {
+        if let Some(val) = part.strip_prefix("host=").or_else(|| part.strip_prefix("hostaddr=")) {
+            let clean = val.trim_matches(['\'', '"']);
+            return clean
+                .split(',')
+                .map(|s| s.trim().to_string())
+                .filter(|s| !s.is_empty())
+                .collect();
+        }
+    }
+    Vec::new()
+}
+
+fn is_non_public_ip(ip: IpAddr) -> bool {
+    match ip {
+        IpAddr::V4(v4) => {
+            let [a, b, _, _] = v4.octets();
+            v4.is_loopback()
+                || v4.is_private()
+                || v4.is_link_local()
+                || v4.is_unspecified()
+                || v4.is_broadcast()
+                || v4.is_multicast()
+                || (a == 100 && (64..=127).contains(&b)) // CGNAT 100.64.0.0/10
+                || a == 0
+        }
+        IpAddr::V6(v6) => {
+            if let Some(v4) = v6.to_ipv4_mapped() {
+                return is_non_public_ip(IpAddr::V4(v4));
+            }
+            let seg0 = v6.segments()[0];
+            v6.is_loopback()
+                || v6.is_unspecified()
+                || v6.is_multicast()
+                || (seg0 & 0xfe00) == 0xfc00 // ULA fc00::/7
+                || (seg0 & 0xffc0) == 0xfe80 // Link-local fe80::/10
+        }
+    }
+}
+
 pub fn validate_query_sources(query: &str, sources: &[Source], local_mode: bool) -> Result<(Vec<&'static str>, bool)> {
     let ast = parse_query(query)?;
+    if let Some(sink) = &ast.into_sink
+        && sink.kind == SinkKind::Postgres
+    {
+        validate_public_pg_target(&sink.target, local_mode)?;
+    }
+
     let mut uris = Vec::new();
     collect_uris(&ast, &mut uris);
 
     let mut providers = BTreeSet::new();
     for uri in &uris {
+        if (!local_mode || is_remote_uri(uri)) && has_parent_traversal(uri) {
+            return Err(ShaleError::Engine(format!(
+                "Source URI cannot contain '..' path segments: '{uri}'"
+            )));
+        }
         let lower = uri.to_ascii_lowercase();
         if lower.starts_with("postgres://") || lower.starts_with("postgresql://") {
             return Err(ShaleError::Engine(
@@ -306,7 +412,8 @@ pub async fn rerun_quarantine_item(
     }
 }
 
-pub async fn test_postgres_connection(dsn: &str) -> Result<()> {
+pub async fn test_postgres_connection(dsn: &str, local_mode: bool) -> Result<()> {
+    validate_public_pg_target(dsn, local_mode)?;
     let client = shale_connectors::connect_postgres(dsn)
         .await
         .map_err(|e| ShaleError::Engine(format!("Postgres connection failed: {e}")))?;
@@ -334,6 +441,7 @@ pub async fn run_destination(
     let auth = fresh_cloud_auth(cfg, store, crypto, ws_id, external_id, &providers).await?;
 
     let conn_str = crypto.decrypt(&dest.connection_string_enc)?;
+    validate_public_pg_target(&conn_str, cfg.local_mode)?;
     let base_q = sq.query.trim().trim_end_matches(';').trim();
     let esc_conn = conn_str.replace('\\', "\\\\").replace('"', "\\\"");
     let esc_tbl = dest.table_name.replace('\\', "\\\\").replace('"', "\\\"");

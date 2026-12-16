@@ -10,18 +10,45 @@ use std::sync::Mutex;
 use std::time::{Duration, Instant};
 
 const STRIPE_API: &str = "https://api.stripe.com/v1";
+const SYNC_TTL: Duration = Duration::from_secs(60);
 
 type CachedStripeEntry = (Instant, Option<BillingCard>, Vec<BillingInvoice>);
 
 #[derive(Default)]
 pub struct BillingCache {
     entries: Mutex<HashMap<String, CachedStripeEntry>>,
+    sync_checked: Mutex<HashMap<String, Instant>>,
 }
 
 impl BillingCache {
     pub fn invalidate(&self, cust_id: &str) {
         self.entries.lock().unwrap().remove(cust_id);
+        self.sync_checked.lock().unwrap().remove(cust_id);
     }
+
+    fn recently_synced(&self, cust_id: &str) -> bool {
+        let g = self.sync_checked.lock().unwrap();
+        g.get(cust_id).is_some_and(|at| at.elapsed() < SYNC_TTL)
+    }
+
+    fn mark_synced(&self, cust_id: &str) {
+        self.sync_checked.lock().unwrap().insert(cust_id.to_string(), Instant::now());
+    }
+}
+
+pub fn extract_period_end(sub: &JsonVal) -> Option<String> {
+    let ts = sub
+        .get("current_period_end")
+        .and_then(|v| v.as_i64())
+        .or_else(|| {
+            sub.get("items")
+                .and_then(|i| i.get("data"))
+                .and_then(|d| d.as_array())
+                .and_then(|a| a.first())
+                .and_then(|item| item.get("current_period_end"))
+                .and_then(|v| v.as_i64())
+        })?;
+    Utc.timestamp_opt(ts, 0).single().map(|dt| dt.to_rfc3339())
 }
 
 pub async fn sync_plan_from_stripe(cfg: &CloudConfig, store: &CloudStore, cache: &BillingCache, me: &mut Me) {
@@ -31,6 +58,11 @@ pub async fn sync_plan_from_stripe(cfg: &CloudConfig, store: &CloudStore, cache:
     let (Some(sk), Some(cid)) = (cfg.stripe_secret_key.clone(), me.workspace.stripe_customer_id.clone()) else {
         return;
     };
+    if cache.recently_synced(&cid) {
+        return;
+    }
+    cache.mark_synced(&cid);
+
     let cid_c = cid.clone();
     let sub = tokio::task::spawn_blocking(move || fetch_active_subscription(&sk, &cid_c))
         .await
@@ -54,18 +86,14 @@ pub async fn sync_plan_from_stripe(cfg: &CloudConfig, store: &CloudStore, cache:
 }
 
 fn fetch_active_subscription(sk: &str, cust_id: &str) -> Result<Option<(String, Option<String>, bool)>> {
-    let subs = stripe_get(sk, &format!("/subscriptions?customer={cust_id}&status=all&limit=5"))?;
+    let subs = stripe_get(sk, &format!("/subscriptions?customer={cust_id}&status=all&limit=10"))?;
     let arr = subs.get("data").and_then(|v| v.as_array()).cloned().unwrap_or_default();
     for s in arr {
         let status = s.get("status").and_then(|v| v.as_str()).unwrap_or("");
         if matches!(status, "active" | "trialing" | "past_due") {
             let id = s.get("id").and_then(|v| v.as_str()).unwrap_or("").to_string();
             let cancel = s.get("cancel_at_period_end").and_then(|v| v.as_bool()).unwrap_or(false);
-            let period_end = s
-                .get("current_period_end")
-                .and_then(|v| v.as_i64())
-                .and_then(|ts| Utc.timestamp_opt(ts, 0).single())
-                .map(|dt| dt.to_rfc3339());
+            let period_end = extract_period_end(&s);
             return Ok(Some((id, period_end, cancel)));
         }
     }
@@ -165,10 +193,34 @@ fn fetch_customer_billing(sk: &str, cust_id: &str) -> Result<(Option<BillingCard
     Ok((card, invoices))
 }
 
-pub async fn create_checkout_session(cfg: &CloudConfig, store: &CloudStore, me: &Me) -> Result<String> {
+pub async fn create_checkout_session(
+    cfg: &CloudConfig,
+    store: &CloudStore,
+    cache: &BillingCache,
+    me: &Me,
+) -> Result<String> {
+    if me.workspace.plan != "none" {
+        return Err(ShaleError::Engine("Workspace already has an active plan".into()));
+    }
     let sk = cfg.stripe_secret_key.clone().ok_or_else(|| not_configured("Stripe"))?;
     let price = cfg.stripe_cloud_price_id.clone().ok_or_else(|| not_configured("Stripe price ID"))?;
     let cust_id = ensure_stripe_customer(&sk, store, me).await?;
+
+    let sk_chk = sk.clone();
+    let cid_chk = cust_id.clone();
+    if let Ok(Some((sub_id, period_end, cancel))) =
+        tokio::task::spawn_blocking(move || fetch_active_subscription(&sk_chk, &cid_chk))
+            .await
+            .map_err(|e| ShaleError::Engine(e.to_string()))?
+    {
+        let _ = store
+            .update_workspace_billing(&me.workspace.id, "cloud", Some(&sub_id), period_end.as_deref(), cancel)
+            .await;
+        cache.invalidate(&cust_id);
+        return Err(ShaleError::Engine("Workspace already has an active subscription — refresh to continue".into()));
+    }
+
+    cache.invalidate(&cust_id);
     let dash = cfg.public_dashboard_url.trim_end_matches('/');
     let success = format!("{dash}/");
     let cancel = format!("{dash}/billing");
@@ -254,40 +306,74 @@ pub async fn handle_stripe_webhook(
     let ev: JsonVal = serde_json::from_slice(body).map_err(|e| ShaleError::Engine(e.to_string()))?;
     let kind = ev.get("type").and_then(|v| v.as_str()).unwrap_or("");
     let obj = ev.get("data").and_then(|d| d.get("object")).cloned().unwrap_or(JsonVal::Null);
-    if let Some(cid) = obj.get("customer").and_then(|v| v.as_str()) {
+    let cust_id = obj.get("customer").and_then(|v| v.as_str());
+    if let Some(cid) = cust_id {
         cache.invalidate(cid);
     }
 
     match kind {
         "checkout.session.completed" => {
-            let ws_id = resolve_ws_id(store, &obj).await?;
-            let sub_id = obj.get("subscription").and_then(|v| v.as_str());
-            if let Some(wid) = ws_id {
+            if let Some(wid) = resolve_ws_id(store, &obj).await? {
+                if let (Some(sk), Some(cid)) = (cfg.stripe_secret_key.clone(), cust_id.map(str::to_string)) {
+                    let sub = tokio::task::spawn_blocking(move || fetch_active_subscription(&sk, &cid))
+                        .await
+                        .ok()
+                        .and_then(|r| r.ok())
+                        .flatten();
+                    if let Some((sub_id, period_end, cancel)) = sub {
+                        store
+                            .update_workspace_billing(&wid, "cloud", Some(&sub_id), period_end.as_deref(), cancel)
+                            .await?;
+                        return Ok(());
+                    }
+                }
+                let sub_id = obj.get("subscription").and_then(|v| v.as_str());
                 store.update_workspace_billing(&wid, "cloud", sub_id, None, false).await?;
             }
         }
-        "customer.subscription.created" | "customer.subscription.updated" => {
-            let ws_id = resolve_ws_id(store, &obj).await?;
-            let sub_id = obj.get("id").and_then(|v| v.as_str());
-            let status = obj.get("status").and_then(|v| v.as_str()).unwrap_or("");
-            let plan = if matches!(status, "active" | "trialing" | "past_due") { "cloud" } else { "none" };
-            let cancel = obj.get("cancel_at_period_end").and_then(|v| v.as_bool()).unwrap_or(false);
-            let period_end = obj
-                .get("current_period_end")
-                .and_then(|v| v.as_i64())
-                .and_then(|ts| Utc.timestamp_opt(ts, 0).single())
-                .map(|dt| dt.to_rfc3339());
-            if let Some(wid) = ws_id {
-                store
-                    .update_workspace_billing(&wid, plan, sub_id, period_end.as_deref(), cancel)
-                    .await?;
+        "customer.subscription.created" | "customer.subscription.updated" | "customer.subscription.deleted" => {
+            let Some(wid) = resolve_ws_id(store, &obj).await? else { return Ok(()) };
+            if let (Some(sk), Some(cid)) = (cfg.stripe_secret_key.clone(), cust_id.map(str::to_string)) {
+                let sub = tokio::task::spawn_blocking(move || fetch_active_subscription(&sk, &cid))
+                    .await
+                    .ok()
+                    .and_then(|r| r.ok());
+                if let Some(active) = sub {
+                    match active {
+                        Some((sub_id, period_end, cancel)) => {
+                            store
+                                .update_workspace_billing(&wid, "cloud", Some(&sub_id), period_end.as_deref(), cancel)
+                                .await?;
+                        }
+                        None => {
+                            store.update_workspace_billing(&wid, "none", None, None, false).await?;
+                        }
+                    }
+                    return Ok(());
+                }
             }
-        }
-        "customer.subscription.deleted" => {
-            let ws_id = resolve_ws_id(store, &obj).await?;
-            let sub_id = obj.get("id").and_then(|v| v.as_str());
-            if let Some(wid) = ws_id {
-                store.update_workspace_billing(&wid, "none", sub_id, None, false).await?;
+            // Fallback when Stripe API lookup isn't available: guard against stale subscription IDs.
+            let ev_sub = obj.get("id").and_then(|v| v.as_str());
+            if kind == "customer.subscription.deleted" {
+                let stored_sub = store.get_workspace_subscription_id(&wid).await?;
+                if stored_sub.as_deref().is_some_and(|s| Some(s) != ev_sub) {
+                    return Ok(());
+                }
+                store.update_workspace_billing(&wid, "none", ev_sub, None, false).await?;
+            } else {
+                let status = obj.get("status").and_then(|v| v.as_str()).unwrap_or("");
+                let plan = if matches!(status, "active" | "trialing" | "past_due") { "cloud" } else { "none" };
+                let cancel = obj.get("cancel_at_period_end").and_then(|v| v.as_bool()).unwrap_or(false);
+                let period_end = extract_period_end(&obj);
+                if plan == "none" {
+                    let stored_sub = store.get_workspace_subscription_id(&wid).await?;
+                    if stored_sub.as_deref().is_some_and(|s| Some(s) != ev_sub) {
+                        return Ok(());
+                    }
+                }
+                store
+                    .update_workspace_billing(&wid, plan, ev_sub, period_end.as_deref(), cancel)
+                    .await?;
             }
         }
         _ => {}

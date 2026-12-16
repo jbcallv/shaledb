@@ -82,20 +82,39 @@ pub fn resolve_remote_entries(uri: &str, staging_root: &Path, auth: &CloudAuth) 
     discover_entries(&dir.to_string_lossy())
 }
 
-fn sync_gdrive(target: &str, out_dir: &Path, token: &str) -> Result<()> {
-    let root_id = target.trim_start_matches("folder/").trim_matches('/');
-    let meta_url = format!("https://www.googleapis.com/drive/v3/files/{root_id}?fields=id,name,mimeType,md5Checksum");
-    let meta: JsonVal = ureq::get(&meta_url)
+fn gdrive_get_json(url: &str, token: &str, ctx: &str) -> Result<JsonVal> {
+    let mut resp = ureq::get(url)
+        .config()
+        .http_status_as_error(false)
+        .build()
         .header("Authorization", &format!("Bearer {token}"))
         .call()
-        .map_err(|e| ShaleError::Connector(format!("gdrive metadata: {e}")))?
-        .body_mut()
-        .read_json()
-        .map_err(|e| ShaleError::Connector(e.to_string()))?;
+        .map_err(|e| ShaleError::Connector(format!("{ctx}: {e}")))?;
+    let status = resp.status().as_u16();
+    let txt = resp.body_mut().read_to_string().unwrap_or_default();
+    if status >= 400 {
+        return Err(ShaleError::Connector(format!("{ctx}: http {status}: {}", gdrive_err_msg(&txt))));
+    }
+    serde_json::from_str(&txt).map_err(|e| ShaleError::Connector(format!("{ctx}: {e}")))
+}
+
+fn gdrive_err_msg(body: &str) -> String {
+    serde_json::from_str::<JsonVal>(body)
+        .ok()
+        .and_then(|v| v.get("error").and_then(|e| e.get("message")).and_then(|m| m.as_str()).map(str::to_string))
+        .unwrap_or_else(|| body.chars().take(200).collect())
+}
+
+fn sync_gdrive(target: &str, out_dir: &Path, token: &str) -> Result<()> {
+    let root_id = target.trim_start_matches("folder/").trim_matches('/');
+    let meta_url = format!(
+        "https://www.googleapis.com/drive/v3/files/{root_id}?fields=id,name,mimeType,md5Checksum,capabilities(canDownload)&supportsAllDrives=true"
+    );
+    let meta = gdrive_get_json(&meta_url, token, "gdrive metadata")?;
 
     let mime = meta.get("mimeType").and_then(JsonVal::as_str).unwrap_or("");
     if mime != "application/vnd.google-apps.folder" {
-        return download_gdrive_file(&meta, out_dir, token);
+        return download_gdrive_file(&meta, out_dir, token, true);
     }
 
     let mut stack = vec![(root_id.to_string(), out_dir.to_path_buf(), 0usize)];
@@ -107,19 +126,13 @@ fn sync_gdrive(target: &str, out_dir: &Path, token: &str) -> Result<()> {
         let mut page_token: Option<String> = None;
         loop {
             let mut list_url = format!(
-                "https://www.googleapis.com/drive/v3/files?q='{}'+in+parents+and+trashed=false&pageSize=200&fields=nextPageToken,files(id,name,mimeType,md5Checksum)",
+                "https://www.googleapis.com/drive/v3/files?q='{}'+in+parents+and+trashed=false&pageSize=200&supportsAllDrives=true&includeItemsFromAllDrives=true&fields=nextPageToken,files(id,name,mimeType,md5Checksum,capabilities(canDownload))",
                 pct_encode(&folder_id)
             );
             if let Some(pt) = &page_token {
                 list_url.push_str(&format!("&pageToken={}", pct_encode(pt)));
             }
-            let list: JsonVal = ureq::get(&list_url)
-                .header("Authorization", &format!("Bearer {token}"))
-                .call()
-                .map_err(|e| ShaleError::Connector(format!("gdrive list: {e}")))?
-                .body_mut()
-                .read_json()
-                .map_err(|e| ShaleError::Connector(e.to_string()))?;
+            let list = gdrive_get_json(&list_url, token, "gdrive list")?;
 
             for f in list.get("files").and_then(JsonVal::as_array).cloned().unwrap_or_default() {
                 let fmime = f.get("mimeType").and_then(JsonVal::as_str).unwrap_or("");
@@ -130,7 +143,7 @@ fn sync_gdrive(target: &str, out_dir: &Path, token: &str) -> Result<()> {
                         stack.push((sub_id.to_string(), dir.join(sub_name), depth + 1));
                     }
                 } else {
-                    download_gdrive_file(&f, &dir, token)?;
+                    download_gdrive_file(&f, &dir, token, false)?;
                 }
             }
             page_token = list.get("nextPageToken").and_then(JsonVal::as_str).map(str::to_string);
@@ -142,27 +155,46 @@ fn sync_gdrive(target: &str, out_dir: &Path, token: &str) -> Result<()> {
     Ok(())
 }
 
-fn download_gdrive_file(meta: &JsonVal, out_dir: &Path, token: &str) -> Result<()> {
+fn download_gdrive_file(meta: &JsonVal, out_dir: &Path, token: &str, strict: bool) -> Result<()> {
     let id = meta.get("id").and_then(JsonVal::as_str).unwrap_or("");
     let name = meta.get("name").and_then(JsonVal::as_str).unwrap_or("file");
     let mime = meta.get("mimeType").and_then(JsonVal::as_str).unwrap_or("");
+    let can_download = meta
+        .get("capabilities")
+        .and_then(|c| c.get("canDownload"))
+        .and_then(JsonVal::as_bool)
+        .unwrap_or(true);
+
+    if !can_download {
+        if strict {
+            return Err(ShaleError::Connector(format!(
+                "gdrive download '{name}': download disabled by file owner"
+            )));
+        }
+        eprintln!("[gdrive] skipping '{name}': download disabled by owner");
+        return Ok(());
+    }
 
     let (url, local_name) = match mime {
         "application/vnd.google-apps.spreadsheet" => (
-            format!("https://www.googleapis.com/drive/v3/files/{id}/export?mimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet"),
+            format!("https://www.googleapis.com/drive/v3/files/{id}/export?mimeType=application/vnd.openxmlformats-officedocument.spreadsheetml.sheet&supportsAllDrives=true"),
             ensure_ext(name, "xlsx"),
         ),
         "application/vnd.google-apps.document" => (
-            format!("https://www.googleapis.com/drive/v3/files/{id}/export?mimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document"),
+            format!("https://www.googleapis.com/drive/v3/files/{id}/export?mimeType=application/vnd.openxmlformats-officedocument.wordprocessingml.document&supportsAllDrives=true"),
             ensure_ext(name, "docx"),
         ),
         "application/vnd.google-apps.presentation" => (
-            format!("https://www.googleapis.com/drive/v3/files/{id}/export?mimeType=application/vnd.openxmlformats-officedocument.presentationml.presentation"),
+            format!("https://www.googleapis.com/drive/v3/files/{id}/export?mimeType=application/vnd.openxmlformats-officedocument.presentationml.presentation&supportsAllDrives=true"),
             ensure_ext(name, "pptx"),
         ),
-        "application/vnd.google-apps.folder" => return Ok(()),
+        "application/vnd.google-apps.drawing" => (
+            format!("https://www.googleapis.com/drive/v3/files/{id}/export?mimeType=image/png&supportsAllDrives=true"),
+            ensure_ext(name, "png"),
+        ),
+        m if m.starts_with("application/vnd.google-apps.") => return Ok(()),
         _ => (
-            format!("https://www.googleapis.com/drive/v3/files/{id}?alt=media"),
+            format!("https://www.googleapis.com/drive/v3/files/{id}?alt=media&supportsAllDrives=true"),
             sanitize_filename(name),
         ),
     };
@@ -174,9 +206,21 @@ fn download_gdrive_file(meta: &JsonVal, out_dir: &Path, token: &str) -> Result<(
     }
 
     let mut resp = ureq::get(&url)
+        .config()
+        .http_status_as_error(false)
+        .build()
         .header("Authorization", &format!("Bearer {token}"))
         .call()
         .map_err(|e| ShaleError::Connector(format!("gdrive download '{name}': {e}")))?;
+    let status = resp.status().as_u16();
+    if status >= 400 {
+        let msg = gdrive_err_msg(&resp.body_mut().read_to_string().unwrap_or_default());
+        if !strict && status == 403 {
+            eprintln!("[gdrive] skipping '{name}' (http 403): {msg}");
+            return Ok(());
+        }
+        return Err(ShaleError::Connector(format!("gdrive download '{name}': http {status}: {msg}")));
+    }
     stream_to_file(&mut resp.body_mut().as_reader(), &dest, md5)
 }
 

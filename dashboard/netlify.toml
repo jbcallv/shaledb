@@ -1,0 +1,29 @@
+# dashboard.shaledb.com. In Netlify, set Base directory to "dashboard".
+[build]
+  command = "npm run build"
+  publish = "build"
+
+[build.environment]
+  NODE_VERSION = "20"
+
+# Proxy the API through this domain so the session cookie is first-party.
+# Point this at wherever the backend is deployed (see BACKEND.md).
+[[redirects]]
+  from = "/api/*"
+  to = "https://api.shaledb.com/api/:splat"
+  status = 200
+  force = true
+
+# SPA fallback
+[[redirects]]
+  from = "/*"
+  to = "/index.html"
+  status = 200
+
+[[headers]]
+  for = "/*"
+  [headers.values]
+    Strict-Transport-Security = "max-age=31536000; includeSubDomains"
+    X-Content-Type-Options = "nosniff"
+    X-Frame-Options = "DENY"
+    Referrer-Policy = "strict-origin-when-cross-origin"

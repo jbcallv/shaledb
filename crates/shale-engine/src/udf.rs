@@ -6,10 +6,14 @@ use datafusion::prelude::SessionContext;
 use std::sync::Arc;
 use strsim::jaro_winkler;
 
+pub fn build_udfs() -> Vec<ScalarUDF> {
+    vec![similarity_udf(), fuzzy_match_udf(), hamming_dist_udf()]
+}
+
 pub fn register_udfs(ctx: &SessionContext) {
-    ctx.register_udf(similarity_udf());
-    ctx.register_udf(fuzzy_match_udf());
-    ctx.register_udf(hamming_dist_udf());
+    for udf in build_udfs() {
+        ctx.register_udf(udf);
+    }
 }
 
 fn similarity_udf() -> ScalarUDF {

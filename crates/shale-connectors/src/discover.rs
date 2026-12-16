@@ -86,8 +86,10 @@ pub fn discover_sources(pattern: &str) -> Result<Vec<SourceFile>> {
 }
 
 pub fn hash_file(path: &Path) -> Result<String> {
-    let bytes = fs::read(path)?;
-    Ok(blake3::hash(&bytes).to_hex().to_string())
+    let mut file = fs::File::open(path)?;
+    let mut hasher = blake3::Hasher::new();
+    hasher.update_reader(&mut file)?;
+    Ok(hasher.finalize().to_hex().to_string())
 }
 
 fn detect_format(path: &Path) -> Option<SourceFormat> {

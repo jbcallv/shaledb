@@ -117,29 +117,47 @@ fn best_matching_col(sheet: &RawSheet, header_row: usize, row: &[RawCell], spec:
             if base < 40 {
                 return None;
             }
-            let type_ok = sample_col_matches_type(sheet, header_row + 1, idx, spec.dtype);
+            let type_ok = sample_col_matches_type(sheet, header_row + 1, idx, spec);
             let score = if type_ok { base } else { base - 50 };
             (score >= 40).then_some((idx, score))
         })
         .max_by_key(|(_, score)| *score)
 }
 
-fn sample_col_matches_type(sheet: &RawSheet, start_row: usize, col: usize, dtype: DataType) -> bool {
+fn sample_col_matches_type(sheet: &RawSheet, start_row: usize, col: usize, spec: &ColumnSpec) -> bool {
+    let is_text_label = matches!(spec.dtype, DataType::String)
+        && ["name", "vendor", "company", "client", "details", "notes", "description"]
+            .iter()
+            .any(|kw| spec.name.to_ascii_lowercase().contains(kw));
     let mut checked = 0;
+    let mut non_numeric_text = 0;
+
     for row in sheet.rows.iter().skip(start_row).take(15) {
         let Some(cell) = row.get(col) else { continue };
         if cell.is_empty() {
             continue;
         }
         checked += 1;
-        if parse_value(&cell.as_text(), dtype).is_some_and(|v| !v.is_null()) {
+        let text = cell.as_text();
+        if is_text_label {
+            if parse_currency(text.trim()).is_none() {
+                non_numeric_text += 1;
+            }
+        } else if parse_value(&text, spec.dtype).is_some_and(|v| !v.is_null()) {
             return true;
         }
         if checked >= 5 {
             break;
         }
     }
-    checked == 0
+    if checked == 0 {
+        return true;
+    }
+    if is_text_label {
+        non_numeric_text > 0
+    } else {
+        false
+    }
 }
 
 fn find_metadata_anchor(sheet: &RawSheet, header_row: usize, spec: &ColumnSpec) -> Option<(ColumnMap, i32)> {

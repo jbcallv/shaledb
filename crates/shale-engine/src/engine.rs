@@ -1,10 +1,11 @@
 use crate::semantic::filter_batches_semantically;
-use crate::udf::register_udfs;
+use crate::udf::build_udfs;
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::datasource::MemTable;
+use datafusion::logical_expr::ScalarUDF;
 use datafusion::prelude::{ParquetReadOptions, SessionConfig, SessionContext};
 use rayon::prelude::*;
-use shale_cache::{to_record_batch, CachedFileMeta, ShaleCache};
+use shale_cache::{to_record_batch, CachedFileMeta, ShaleCache, StreamingParquetWriter};
 use shale_connectors::{
     discover_entries, hash_file, is_remote_uri, read_sheets, resolve_remote_entries, template_signature,
     CloudAuth, FileEntry, RawCell, RawSheet, SourceFile, SourceFormat,
@@ -39,6 +40,7 @@ pub struct ShaleEngine {
     cache: ShaleCache,
     synthesizer: Box<dyn Synthesizer>,
     synthesis_lock: Mutex<()>,
+    udfs: Vec<ScalarUDF>,
 }
 
 impl ShaleEngine {
@@ -47,6 +49,7 @@ impl ShaleEngine {
             cache: ShaleCache::new(cache_dir)?,
             synthesizer: Box::new(StructuralSynthesizer),
             synthesis_lock: Mutex::new(()),
+            udfs: build_udfs(),
         })
     }
 
@@ -73,7 +76,9 @@ impl ShaleEngine {
         let config = SessionConfig::new()
             .set_bool("datafusion.execution.parquet.schema_force_view_types", false);
         let ctx = SessionContext::new_with_config(config);
-        register_udfs(&ctx);
+        for udf in &self.udfs {
+            ctx.register_udf(udf.clone());
+        }
 
         for (cte_name, cte_plan) in &plan.ctes {
             let df = self.execute_plan_df(&ctx, cte_plan, auth, &mut stats, &mut verifications).await?;
@@ -169,39 +174,60 @@ impl ShaleEngine {
         let sheets_count = AtomicUsize::new(0);
         let template_hits = AtomicUsize::new(0);
         let synthesized = AtomicUsize::new(0);
+        let shard_hits = AtomicUsize::new(0);
+        let mut stream: Option<StreamingParquetWriter> = None;
 
-        let per_file: Vec<Result<(Vec<RecordBatch>, Vec<VerificationReport>)>> = sources
-            .par_iter()
-            .map(|src| {
-                self.process_file(src, schema, &schema_sig, mode, &sheets_count, &template_hits, &synthesized)
-            })
-            .collect();
+        for chunk in sources.chunks(256) {
+            let per_file: Vec<Result<(Vec<RecordBatch>, Vec<VerificationReport>)>> = chunk
+                .par_iter()
+                .map(|src| {
+                    self.process_file_or_shard(
+                        src,
+                        schema,
+                        &schema_sig,
+                        mode,
+                        &sheets_count,
+                        &template_hits,
+                        &synthesized,
+                        &shard_hits,
+                    )
+                })
+                .collect();
+
+            for res in per_file {
+                match res {
+                    Ok((batches, reps)) => {
+                        for b in batches {
+                            if stream.is_none() {
+                                stream = Some(self.cache.begin_parquet_stream(&ds_key, b.schema())?);
+                            }
+                            if let Some(w) = stream.as_mut() {
+                                w.write_batch(&b)?;
+                            }
+                        }
+                        if verifications.len() < 1000 {
+                            verifications.extend(reps);
+                        }
+                    }
+                    Err(ShaleError::Synthesis(_) | ShaleError::Connector(_) | ShaleError::Verification(_))
+                        if mode == ExecutionMode::Semantic =>
+                    {
+                        continue;
+                    }
+                    Err(e) => return Err(e),
+                }
+            }
+        }
 
         stats.sheets_processed += sheets_count.load(Ordering::Relaxed);
         stats.template_hits += template_hits.load(Ordering::Relaxed);
         stats.plans_synthesized += synthesized.load(Ordering::Relaxed);
+        stats.cache_hits += shard_hits.load(Ordering::Relaxed);
 
-        let mut all_batches = Vec::new();
-        for res in per_file {
-            match res {
-                Ok((batches, reps)) => {
-                    all_batches.extend(batches);
-                    verifications.extend(reps);
-                }
-                Err(ShaleError::Synthesis(_) | ShaleError::Connector(_) | ShaleError::Verification(_))
-                    if mode == ExecutionMode::Semantic =>
-                {
-                    continue;
-                }
-                Err(e) => return Err(e),
-            }
-        }
-
-        if all_batches.is_empty() {
+        let Some(writer) = stream else {
             return Err(ShaleError::Engine(format!("no rows materialized for '{uri}'")));
-        }
-
-        self.cache.put_parquet_batches(&ds_key, &all_batches)
+        };
+        writer.finish()
     }
 
     fn resolve_hashes(&self, entries: &[FileEntry]) -> Result<Vec<SourceFile>> {
@@ -257,7 +283,7 @@ impl ShaleEngine {
     }
 
     #[allow(clippy::too_many_arguments)]
-    fn process_file(
+    fn process_file_or_shard(
         &self,
         src: &SourceFile,
         schema: &Schema,
@@ -266,7 +292,15 @@ impl ShaleEngine {
         sheets_count: &AtomicUsize,
         template_hits: &AtomicUsize,
         synthesized: &AtomicUsize,
+        shard_hits: &AtomicUsize,
     ) -> Result<(Vec<RecordBatch>, Vec<VerificationReport>)> {
+        let mode_tag = if mode == ExecutionMode::Strict { "strict" } else { "sem" };
+        let shard_key = ShaleCache::data_key(&src.content_hash, mode_tag, schema_sig);
+        if let Some(batches) = self.cache.get_shard_batches(&shard_key) {
+            shard_hits.fetch_add(1, Ordering::Relaxed);
+            return Ok((batches, Vec::new()));
+        }
+
         let sheets = read_sheets(src)?;
         let mut batches = Vec::new();
         let mut reports = Vec::new();
@@ -294,6 +328,9 @@ impl ShaleEngine {
             && let Some(err) = last_synth_err
         {
             return Err(err);
+        }
+        if !batches.is_empty() {
+            let _ = self.cache.put_shard_batches(&shard_key, &batches);
         }
         Ok((batches, reports))
     }

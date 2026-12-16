@@ -54,6 +54,11 @@ async fn stress_500_messy_xlsx_files_parallel_cold_and_fast_warm() {
     let warm = engine.execute(&query).await.unwrap();
     assert_eq!(warm.stats.cache_hits, 500);
     assert!(warm.stats.elapsed_ms < 50, "warm 500-file query took {}ms", warm.stats.elapsed_ms);
+
+    // Mutate 1 file out of 500: 499 unmodified files must hit Arrow IPC shards without re-parsing xlsx
+    write_cursed_vendor_file(&data.join("v_0000.xlsx"), 999);
+    let delta = engine.execute(&query).await.unwrap();
+    assert_eq!(delta.stats.cache_hits, 499);
 }
 
 #[tokio::test]

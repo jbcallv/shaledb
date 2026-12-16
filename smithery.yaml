@@ -1,0 +1,14 @@
+startCommand:
+  type: stdio
+  configSchema:
+    type: object
+    properties:
+      cacheDir:
+        type: string
+        description: Optional local cache directory for Arrow shards and Parquet compaction.
+    required: []
+  commandFunction: |-
+    (config) => ({
+      command: "shale",
+      args: config.cacheDir ? ["--cache-dir", config.cacheDir, "mcp"] : ["mcp"]
+    })

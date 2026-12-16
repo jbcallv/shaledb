@@ -1,0 +1,20 @@
+{
+  "files_total": 1000,
+  "layout_variants": 5,
+  "clusters_discovered": 1,
+  "injected_corrupt_files": 10,
+  "quarantined_caught": 10,
+  "schema_discovery_ms": 108.9,
+  "cold_query_ms": 258.5,
+  "warm_median_ms": 42.0,
+  "warm_min_ms": 39.8,
+  "warm_runs_ms": [
+    44.6,
+    40.1,
+    42.0,
+    43.0,
+    39.8
+  ],
+  "aggregated_groups": 12,
+  "llm_cost_usd": 0.0
+}

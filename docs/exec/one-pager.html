@@ -1,0 +1,202 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>ShaleDB — Executive Overview</title>
+<style>
+  @page { size: letter; margin: 0.34in; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    color: #111827;
+    background: #ffffff;
+    font-size: 9.1pt;
+    line-height: 1.36;
+  }
+  .hero {
+    background: #0b0e14;
+    color: #ecedee;
+    border-radius: 10px;
+    padding: 14px 18px;
+    margin-bottom: 10px;
+    border-left: 5px solid #f0a35e;
+  }
+  .brand-row {
+    display: flex;
+    justify-content: space-between;
+    align-items: center;
+    margin-bottom: 7px;
+  }
+  .brand-tag {
+    font-size: 7.8pt;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #f0a35e;
+    font-weight: 600;
+  }
+  .hero h1 {
+    font-size: 15.5pt;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    line-height: 1.18;
+    margin-bottom: 5px;
+  }
+  .hero p { color: #b4bac4; font-size: 9pt; max-width: 94%; }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin-bottom: 10px; }
+  .grid-3 { display: grid; grid-template-columns: repeat(3, 1fr); gap: 9px; margin-bottom: 10px; }
+  .card {
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 9px 11px;
+    background: #fafafa;
+  }
+  .card-dark {
+    border: 1px solid #d1d5db;
+    border-radius: 8px;
+    padding: 9px 11px;
+    background: #ffffff;
+  }
+  h2 {
+    font-size: 9.8pt;
+    font-weight: 700;
+    color: #0b0e14;
+    margin-bottom: 5px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+    border-bottom: 2px solid #f0a35e;
+    display: inline-block;
+    padding-bottom: 1px;
+  }
+  .step-num {
+    display: inline-block;
+    background: #0b0e14;
+    color: #f0a35e;
+    font-weight: 700;
+    font-size: 7.5pt;
+    padding: 1px 6px;
+    border-radius: 4px;
+    margin-bottom: 3px;
+  }
+  .card h3, .card-dark h3 { font-size: 9.4pt; font-weight: 700; margin-bottom: 2px; color: #111827; }
+  ul { padding-left: 14px; }
+  li { margin-bottom: 2px; }
+  table { width: 100%; border-collapse: collapse; font-size: 8.4pt; margin-bottom: 10px; }
+  th {
+    background: #0b0e14;
+    color: #ecedee;
+    text-align: left;
+    padding: 5px 8px;
+    font-weight: 600;
+  }
+  td { padding: 4.5px 8px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+  tr:nth-child(even) td { background: #f9fafb; }
+  .poc-box {
+    background: #fff7ed;
+    border: 1px solid #fed7aa;
+    border-left: 4px solid #ea580c;
+    border-radius: 8px;
+    padding: 9px 12px;
+    margin-bottom: 0;
+  }
+  .poc-grid { display: grid; grid-template-columns: 1fr; gap: 4px; margin-top: 4px; }
+  .poc-item strong { display: block; font-size: 8.9pt; color: #9a3412; }
+  .footer {
+    display: flex;
+    justify-content: space-between;
+    font-size: 8pt;
+    color: #4b5563;
+    border-top: 1px solid #e5e7eb;
+    padding-top: 6px;
+  }
+  code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; background: #eef2f7; padding: 0 3px; border-radius: 3px; font-size: 8.5pt; }
+</style>
+</head>
+<body>
+  <div class="hero">
+    <div class="brand-row">
+      <svg xmlns="http://www.w3.org/2000/svg" width="128" height="28" viewBox="0 0 164 36">
+        <g transform="translate(2 2)">
+          <path d="M7 6h21l-3.5 5.5H3.5z" fill="#F0A35E"/>
+          <path d="M10 13.25h21l-3.5 5.5H6.5z" fill="#F0A35E" opacity=".62"/>
+          <path d="M7 20.5h21L24.5 26H3.5z" fill="#F0A35E" opacity=".34"/>
+        </g>
+        <text x="44" y="25" font-family="-apple-system, Inter, sans-serif" font-size="24" font-weight="700" letter-spacing="-0.8" fill="#ECEDEE">shale<tspan font-weight="600" fill="#80868E">db</tspan></text>
+      </svg>
+      <span class="brand-tag">Executive Overview · Zero-ETL Query Engine</span>
+    </div>
+    <h1>Query all of your messy files directly, today.<br/>No ETL project. No custom parsers.</h1>
+    <p>ShaleDB runs inside your own environment and answers financial and operational questions across inconsistent spreadsheets and PDFs in milliseconds — with mathematical verification and exact source cell provenance.</p>
+  </div>
+
+  <div class="grid-2">
+    <div class="card">
+      <h2>The Problem</h2>
+      <p style="margin-top:4px;">Every finance, ops, and data team sits on folders of critical files sent by partners, vendors, and sites — each in its own layout. You either rekey them by hand or assign engineers to build and maintain custom ingestion parsers forever.</p>
+    </div>
+    <div class="card">
+      <h2>What Changes (Without Migration)</h2>
+      <p style="margin-top:4px;">Keep your existing warehouse and storage. Shale replaces the <strong>custom parser backlog</strong>: point one query at changing vendor spreadsheets (<code>258.5 ms</code> cold / <code>42.0 ms</code> warm on 1,000 files) and write verified rows straight to Postgres.</p>
+    </div>
+  </div>
+
+  <h2>How Shale Works in Three Steps</h2>
+  <div class="grid-3" style="margin-top:6px;">
+    <div class="card-dark">
+      <span class="step-num">STEP 1</span>
+      <h3>Point Where Files Live</h3>
+      <p>Connect read-only to S3, SharePoint / OneDrive, Google Drive, Dropbox, GCS, or on-prem network shares. No SaaS uploads or file movement.</p>
+    </div>
+    <div class="card-dark">
+      <span class="step-num">STEP 2</span>
+      <h3>Query Across Formats</h3>
+      <p>One SQL-like query maps renamed headers, offset titles, and multi-tab Excel/PDFs automatically — zero per-vendor scripts to maintain.</p>
+    </div>
+    <div class="card-dark">
+      <span class="step-num">STEP 3</span>
+      <h3>Prove Every Number</h3>
+      <p><code>TotalCheck</code> proves line items match totals to the cent, quarantines broken uploads, and tags every row with <code>_provenance</code> (<code>file [sheet R:C]</code>).</p>
+    </div>
+  </div>
+
+  <table>
+    <thead>
+      <tr>
+        <th style="width:18%;">Buyer / Industry</th>
+        <th style="width:36%;">Messy Files They Drown In</th>
+        <th style="width:46%;">Question Answered in Milliseconds</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr><td><strong>Insurance</strong></td><td>Partner loss runs, bordereaux, claims exports</td><td><em>“What is our loss ratio by program across every partner this quarter?”</em></td></tr>
+      <tr><td><strong>CRE &amp; Lenders</strong></td><td>Rent rolls, borrower financials, operating stmts</td><td><em>“Which properties’ rent rolls don’t match their operating statements?”</em></td></tr>
+      <tr><td><strong>Private Equity</strong></td><td>Monthly reporting packs from portfolio companies</td><td><em>“Show EBITDA and cash across all portcos without a 2-week close.”</em></td></tr>
+      <tr><td><strong>Logistics &amp; 3PL</strong></td><td>Carrier invoices, rate confirmations, POD sheets</td><td><em>“Which carriers billed above contract rates last month?”</em></td></tr>
+      <tr><td><strong>Gov &amp; Defense</strong></td><td>Multi-site parts, inventory &amp; maintenance sheets</td><td><em>“Where are we about to run short across every site’s spreadsheets?”</em></td></tr>
+    </tbody>
+  </table>
+
+  <div class="grid-2" style="margin-bottom:10px;">
+    <div class="card">
+      <h2>Security &amp; Deployment Model</h2>
+      <ul style="margin-top:4px;">
+        <li><strong>Runs in your VPC or on-prem:</strong> single static binary or Docker container; data never leaves your network.</li>
+        <li><strong>$0 external LLM calls:</strong> deterministic Rust engine guarantees zero token leakage or model hallucination.</li>
+        <li><strong>Read-only &amp; AES-256-GCM:</strong> read scopes on storage; encrypted secrets; strict Postgres <code>TotalCheck</code> gates.</li>
+      </ul>
+    </div>
+    <div class="poc-box" style="margin-bottom:0;">
+      <h2>Proof of Concept Offer</h2>
+      <div class="poc-grid" style="grid-template-columns:1fr; gap:5px; margin-top:4px;">
+        <div class="poc-item"><strong>1. 30-Minute Scoping Call</strong>Name 10 questions you cannot answer today without an engineering project.</div>
+        <div class="poc-item"><strong>2. 2–3 Week Paid POC ($10k–$25k, 100% credited to Year 1)</strong>Deployed inside your environment on your real folders, answering all 10 questions with source cells proven.</div>
+        <div class="poc-item"><strong>3. Annual Enterprise License ($50k–$150k / yr)</strong>Priced by data sources &amp; volume (Hosted Shale Cloud available for smaller teams).</div>
+      </div>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span><strong>ShaleDB</strong> · https://shaledb.com · https://github.com/jbcallv/shaledb</span>
+    <span>Book 30-min call: https://eximotech.zohobookings.com/4939300000000042045</span>
+  </div>
+</body>
+</html>

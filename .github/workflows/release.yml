@@ -94,8 +94,37 @@ jobs:
           tags: ${{ steps.meta.outputs.tags }}
           labels: ${{ steps.meta.outputs.labels }}
 
+  python-package:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Build sdist and wheel
+        working-directory: python
+        run: |
+          python -m pip install --upgrade build
+          python -m build
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shaledb-python-dist
+          path: python/dist/*
+      - name: Publish to PyPI (when token configured)
+        if: startsWith(github.ref, 'refs/tags/v')
+        env:
+          TWINE_USERNAME: __token__
+          TWINE_PASSWORD: ${{ secrets.PYPI_API_TOKEN }}
+        run: |
+          if [[ -n "${TWINE_PASSWORD:-}" ]]; then
+            python -m pip install --upgrade twine
+            python -m twine upload python/dist/*
+          else
+            echo "PYPI_API_TOKEN not set; skipping PyPI upload"
+          fi
+
   publish-release:
-    needs: [binaries, docker]
+    needs: [binaries, docker, python-package]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

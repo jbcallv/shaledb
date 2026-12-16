@@ -1,0 +1,168 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8" />
+<title>ShaleDB — ROI Comparison</title>
+<style>
+  @page { size: letter; margin: 0.45in; }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    font-family: -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    color: #111827;
+    background: #ffffff;
+    font-size: 9.6pt;
+    line-height: 1.45;
+  }
+  .header {
+    display: flex;
+    justify-content: space-between;
+    align-items: flex-end;
+    border-bottom: 3px solid #f0a35e;
+    padding-bottom: 10px;
+    margin-bottom: 16px;
+  }
+  .header h1 { font-size: 16pt; font-weight: 700; color: #0b0e14; }
+  .header .sub { font-size: 9.2pt; color: #4b5563; margin-top: 2px; }
+  .pill {
+    background: #0b0e14;
+    color: #f0a35e;
+    font-weight: 700;
+    font-size: 8.5pt;
+    padding: 5px 10px;
+    border-radius: 6px;
+  }
+  table { width: 100%; border-collapse: collapse; margin-bottom: 16px; font-size: 9pt; }
+  th {
+    background: #0b0e14;
+    color: #ecedee;
+    text-align: left;
+    padding: 8px 10px;
+    font-weight: 600;
+  }
+  th.shale { background: #1f2937; color: #f0a35e; }
+  td { padding: 8px 10px; border-bottom: 1px solid #e5e7eb; vertical-align: top; }
+  tr:nth-child(even) td { background: #f9fafb; }
+  td.shale-col { background: #fffbf5 !important; font-weight: 500; border-left: 2px solid #f0a35e; }
+  h2 {
+    font-size: 11pt;
+    font-weight: 700;
+    color: #0b0e14;
+    margin-bottom: 8px;
+    text-transform: uppercase;
+    letter-spacing: 0.04em;
+  }
+  .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; margin-bottom: 14px; }
+  .card {
+    border: 1px solid #e5e7eb;
+    border-radius: 8px;
+    padding: 12px 14px;
+    background: #fafafa;
+  }
+  .metric-row { display: grid; grid-template-columns: repeat(4, 1fr); gap: 10px; margin-bottom: 16px; }
+  .metric {
+    background: #0b0e14;
+    color: #ecedee;
+    border-radius: 8px;
+    padding: 10px 12px;
+    border-top: 3px solid #f0a35e;
+  }
+  .metric .num { font-size: 15pt; font-weight: 700; color: #f0a35e; }
+  .metric .lbl { font-size: 8pt; color: #b4bac4; margin-top: 2px; }
+  ul { padding-left: 16px; }
+  li { margin-bottom: 4px; }
+  .footer {
+    display: flex;
+    justify-content: space-between;
+    font-size: 8.2pt;
+    color: #4b5563;
+    border-top: 1px solid #e5e7eb;
+    padding-top: 8px;
+    margin-top: 8px;
+  }
+</style>
+</head>
+<body>
+  <div class="header">
+    <div>
+      <h1>Custom Ingestion Parsers vs. ShaleDB</h1>
+      <div class="sub">Engineering Cost, Time-to-First-Answer, and Audit Accuracy Comparison</div>
+    </div>
+    <span class="pill">ROI Analysis</span>
+  </div>
+
+  <div class="metric-row">
+    <div class="metric"><div class="num">258.5 ms</div><div class="lbl">Cold query across 1,000 messy .xlsx files</div></div>
+    <div class="metric"><div class="num">42.0 ms</div><div class="lbl">Warm repeat query wall-clock median</div></div>
+    <div class="metric"><div class="num">100%</div><div class="lbl">Corrupted totals quarantined (10 / 10 caught)</div></div>
+    <div class="metric"><div class="num">$0.00</div><div class="lbl">Runtime LLM API / token spend</div></div>
+  </div>
+
+  <h2>Side-by-Side Comparison (20 External Partner / Vendor Formats)</h2>
+  <table>
+    <thead>
+      <tr>
+        <th style="width:22%;">Dimension</th>
+        <th style="width:26%;">Manual Consolidation</th>
+        <th style="width:26%;">Custom Parser / ETL Project</th>
+        <th class="shale" style="width:26%;">ShaleDB (Self-Hosted VPC)</th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td><strong>Time to First 10 Answers</strong></td>
+        <td>Days per month-end cycle; repeats forever</td>
+        <td>6–16 weeks of data engineering, testing &amp; backfill</td>
+        <td class="shale-col"><strong>Under 15 minutes</strong> to query; 2–3 week POC to harden all 10 questions</td>
+      </tr>
+      <tr>
+        <td><strong>When a Partner Changes Columns</strong></td>
+        <td>Analyst fixes formulas manually; high human error rate</td>
+        <td>Pipeline breaks or silently drops rows; new Jira ticket waits in backlog</td>
+        <td class="shale-col">Automatic concept mapping or instant quarantine with exact file &amp; cell error</td>
+      </tr>
+      <tr>
+        <td><strong>Audit &amp; Error Detection</strong></td>
+        <td>Hard to trace across pasted tabs; copy/paste drift</td>
+        <td>Only validates rules engineers remembered to hardcode per file type</td>
+        <td class="shale-col">Mathematical <code>TotalCheck</code> proof + cell-level <code>_provenance</code> on every row</td>
+      </tr>
+      <tr>
+        <td><strong>Year-1 Resource Model</strong></td>
+        <td>5–15 analyst hours/week rekeying &amp; chasing totals</td>
+        <td>1–2 engineers part/full-time ($150k–$300k/yr loaded engineering capacity)</td>
+        <td class="shale-col">$10k–$25k POC (credited 100% toward Year 1) · $50k–$150k annual license</td>
+      </tr>
+      <tr>
+        <td><strong>Security Posture</strong></td>
+        <td>Spreadsheets emailed &amp; stored on desktops</td>
+        <td>In-house VPC codebase to secure &amp; patch</td>
+        <td class="shale-col">Single static binary inside your VPC; read-only sources; zero egress</td>
+      </tr>
+    </tbody>
+  </table>
+
+  <div class="grid-2">
+    <div class="card">
+      <h2>Where the ROI Comes From</h2>
+      <ul>
+        <li><strong>Eliminates the parser queue:</strong> Stop burning expensive senior data engineers on one-off Python/Pandas vendor scripts.</li>
+        <li><strong>Cuts month-end &amp; ops close by days:</strong> Run live consolidation queries at any time instead of waiting 2 weeks for analysts to clean tabs.</li>
+        <li><strong>Stops bad numbers before Postgres:</strong> <code>MODE QUARANTINE</code> prevents broken partner files from corrupting downstream dashboards or carrier payouts.</li>
+      </ul>
+    </div>
+    <div class="card">
+      <h2>Zero-Risk Proof of Concept Structure</h2>
+      <ul>
+        <li><strong>Pick 10 real questions</strong> currently blocked behind inconsistent spreadsheets or PDFs.</li>
+        <li><strong>2–3 week POC ($10k–$25k):</strong> Run inside your own cloud/on-prem folder with zero data leaving your firewall.</li>
+        <li><strong>100% POC credit toward Year 1:</strong> If Shale answers all 10 questions accurately with provenance, your POC fee credits straight into your annual license.</li>
+      </ul>
+    </div>
+  </div>
+
+  <div class="footer">
+    <span><strong>Benchmark reproduced via:</strong> <code>BENCH_FILES=1000 python3 benchmarks/run_benchmark.py</code></span>
+    <span>https://shaledb.com · Book 30 min: https://eximotech.zohobookings.com/4939300000000042045</span>
+  </div>
+</body>
+</html>

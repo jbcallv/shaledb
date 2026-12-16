@@ -1,0 +1,12 @@
+WITH programs AS (
+  FROM source("./examples/industries/insurance/data")
+  MODE QUARANTINE
+  EXTRACT {
+    program: STRING,
+    written_premium: CURRENCY,
+    incurred_losses: CURRENCY
+  }
+)
+FROM programs
+AGGREGATE SUM(written_premium) AS total_premium, SUM(incurred_losses) AS total_losses BY program
+ORDER BY total_losses DESC

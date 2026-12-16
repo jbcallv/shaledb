@@ -1,0 +1,12 @@
+WITH raw_pack AS (
+  FROM source("./examples/industries/private-equity/data")
+  MODE STRICT
+  EXTRACT {
+    portco: STRING,
+    ebitda: CURRENCY,
+    ending_cash: CURRENCY
+  }
+)
+FROM raw_pack
+AGGREGATE SUM(ebitda) AS total_ebitda, SUM(ending_cash) AS total_cash BY portco
+ORDER BY total_ebitda DESC

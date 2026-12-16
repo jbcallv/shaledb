@@ -1,0 +1,11 @@
+FROM source("./examples/industries/gov-defense/data")
+MODE STRICT
+WHERE on_hand < reorder_point
+EXTRACT {
+  site: STRING,
+  part_number: STRING,
+  on_hand: INT,
+  reorder_point: INT
+}
+ORDER BY on_hand ASC
+WITH PROVENANCE

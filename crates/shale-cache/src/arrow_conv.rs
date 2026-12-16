@@ -70,22 +70,19 @@ fn widen_arrow_type(a: &ArrowType, b: &ArrowType) -> ArrowType {
 }
 
 pub fn to_record_batch(table: &VerifiedTable) -> Result<RecordBatch> {
-    let mut fields: Vec<Field> = table
-        .schema
-        .columns
-        .iter()
-        .map(|c| Field::new(&c.name, map_arrow_type(c.dtype), c.nullable))
-        .collect();
-    fields.push(Field::new("_provenance", ArrowType::Utf8, false));
-
-    let arrow_schema = Arc::new(ArrowSchema::new(fields));
     let mut arrays: Vec<ArrayRef> = Vec::with_capacity(table.schema.columns.len() + 1);
+    let mut fields: Vec<Field> = Vec::with_capacity(table.schema.columns.len() + 1);
 
     for (col_idx, col) in table.schema.columns.iter().enumerate() {
-        arrays.push(build_column_array(&table.rows, col_idx, col.dtype));
+        let arr = build_column_array(&table.rows, col_idx, col.dtype);
+        let nullable = col.nullable || arr.null_count() > 0;
+        fields.push(Field::new(&col.name, map_arrow_type(col.dtype), nullable));
+        arrays.push(arr);
     }
+    fields.push(Field::new("_provenance", ArrowType::Utf8, false));
     arrays.push(build_provenance_array(table));
 
+    let arrow_schema = Arc::new(ArrowSchema::new(fields));
     RecordBatch::try_new(arrow_schema, arrays).map_err(|e| ShaleError::Cache(e.to_string()))
 }
 

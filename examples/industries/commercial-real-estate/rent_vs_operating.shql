@@ -1,0 +1,16 @@
+WITH
+  rolls AS (
+    FROM source("./examples/industries/commercial-real-estate/data/rent_rolls")
+    EXTRACT { property: STRING, tenant: STRING, monthly_rent: CURRENCY }
+  ),
+  rolled AS (
+    FROM rolls
+    AGGREGATE SUM(monthly_rent) AS rent_roll_monthly BY property
+  ),
+  ops AS (
+    FROM source("./examples/industries/commercial-real-estate/data/operating_statements")
+    EXTRACT { property: STRING, reported_monthly_rent: CURRENCY, noi: CURRENCY }
+  )
+FROM rolled
+JOIN ops ON rolled.property = ops.property
+WHERE rolled.rent_roll_monthly != ops.reported_monthly_rent

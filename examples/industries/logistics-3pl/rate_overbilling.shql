@@ -1,0 +1,17 @@
+WITH
+  inv AS (
+    FROM source("./examples/industries/logistics-3pl/data/invoices")
+    EXTRACT {
+      carrier: STRING,
+      lane: STRING,
+      billed_amount: CURRENCY
+    }
+    WITH PROVENANCE
+  ),
+  rates AS (
+    FROM source("./examples/industries/logistics-3pl/data/contracts/*.csv")
+    EXTRACT { carrier: STRING, lane: STRING, contract_rate: CURRENCY }
+  )
+FROM inv
+JOIN rates ON inv.carrier = rates.carrier AND inv.lane = rates.lane
+WHERE inv.billed_amount > rates.contract_rate

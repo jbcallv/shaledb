@@ -53,6 +53,14 @@ fn discovers_reads_and_fingerprints_cursed_xlsx() {
     assert_eq!(s1[0].sheet_name, "Q1_Invoices");
     assert_eq!(s1[0].cell(3, 1).as_text(), "Vendor Name");
     assert_eq!(template_signature(&s1[0]), template_signature(&s2[0]));
+
+    let csv_a = dir.path().join("a.csv");
+    let csv_b = dir.path().join("b.csv");
+    fs::write(&csv_a, "vendor,amount\nAcme,$50.00\n").unwrap();
+    fs::write(&csv_b, "author,comment\nJoe,hello world\n").unwrap();
+    let sa = read_sheets(&discover_sources(csv_a.to_str().unwrap()).unwrap()[0]).unwrap();
+    let sb = read_sheets(&discover_sources(csv_b.to_str().unwrap()).unwrap()[0]).unwrap();
+    assert_ne!(template_signature(&sa[0]), template_signature(&sb[0]));
 }
 
 fn write_minimal_docx(path: &Path) {

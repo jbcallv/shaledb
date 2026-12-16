@@ -1,0 +1,40 @@
+{
+  "$schema": "https://static.modelcontextprotocol.io/schemas/2025-12-11/server.schema.json",
+  "name": "io.github.jbcallv/shaledb",
+  "description": "Zero-ETL query and verification MCP server for messy Excel, PDF, CSV, DOCX, and cloud folders.",
+  "repository": {
+    "url": "https://github.com/jbcallv/shaledb",
+    "source": "github"
+  },
+  "version": "0.1.0",
+  "packages": [
+    {
+      "registryType": "pypi",
+      "identifier": "shaledb",
+      "version": "0.1.0",
+      "transport": {
+        "type": "stdio"
+      },
+      "environmentVariables": [
+        {
+          "name": "SHALE_GDRIVE_TOKEN",
+          "description": "Optional Google Drive read-only OAuth access token for gdrive:// sources.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "SHALE_ONEDRIVE_TOKEN",
+          "description": "Optional Microsoft Graph token for onedrive:// and sharepoint:// sources.",
+          "isRequired": false,
+          "isSecret": true
+        },
+        {
+          "name": "AWS_ACCESS_KEY_ID",
+          "description": "Optional AWS credentials for s3:// sources.",
+          "isRequired": false,
+          "isSecret": true
+        }
+      ]
+    }
+  ]
+}

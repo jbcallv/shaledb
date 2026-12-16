@@ -1,0 +1,17 @@
+target/
+.shale_cache/
+.git/
+.env
+.env.*
+.neon
+node_modules/
+dashboard/
+docs/
+docs-site/
+landing-page/
+media/
+editors/
+examples/
+test_data/
+out/
+Cargo.lock

@@ -298,7 +298,7 @@
   <footer class="foot">
     <div class="wrap foot-in">
       <div class="brand small"><Logo size={22} /> <span>shale<em>db</em></span> <small>© 2026</small></div>
-      <div class="flinks"><a href={DOCS}>Docs</a><a href={DASHBOARD}>Dashboard</a><a href="#pricing">Pricing</a><a href={GITHUB}>GitHub</a><a href={SALES}>sales@eximotech.com</a></div>
+      <div class="flinks"><a href={DOCS}>Docs</a><a href={DASHBOARD}>Dashboard</a><a href="#pricing">Pricing</a><a href={GITHUB}>GitHub</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href={SALES}>sales@eximotech.com</a></div>
     </div>
   </footer>
 </div>

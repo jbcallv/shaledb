@@ -1,0 +1,31 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "shaledb"
+version = "0.1.0"
+description = "Zero-ETL query engine for messy spreadsheets, PDFs, and cloud folders"
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "Apache-2.0" }
+authors = [{ name = "Joseph Call" }]
+keywords = ["shaledb", "sql", "excel", "pdf", "zero-etl", "datafusion"]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: Apache Software License",
+  "Programming Language :: Python :: 3",
+  "Topic :: Database",
+]
+
+[project.urls]
+Homepage = "https://shaledb.com"
+Documentation = "https://docs.shaledb.com"
+Repository = "https://github.com/jbcallv/shaledb"
+
+[project.scripts]
+shale = "shaledb.cli:main"
+
+[tool.setuptools.packages.find]
+include = ["shaledb*"]

@@ -1,4 +1,4 @@
-use crate::format::render_batches;
+use crate::format::render_result_sets;
 use crate::server::{inspect_json, verify_json};
 use crate::OutputFormat;
 use serde_json::{json, Value};
@@ -109,7 +109,7 @@ async fn handle_tool_call(engine: &ShaleEngine, id: Value, req: &Value) -> Value
                 return rpc_err(id, -32602, "Missing required string argument: query");
             };
             match engine.execute(query).await {
-                Ok(res) => match render_batches(&res.batches, OutputFormat::Json) {
+                Ok(res) => match render_result_sets(&res.result_sets, &res.batches, OutputFormat::Json) {
                     Ok(text) => {
                         let mut content = vec![json!({ "type": "text", "text": text })];
                         if !res.quarantined.is_empty() {
@@ -120,6 +120,14 @@ async fn handle_tool_call(engine: &ShaleEngine, id: Value, req: &Value) -> Value
                                 .collect::<Vec<_>>()
                                 .join("\n");
                             content.push(json!({ "type": "text", "text": format!("[quarantined]\n{notes}") }));
+                        }
+                        let warns: Vec<String> = res
+                            .verifications
+                            .iter()
+                            .flat_map(|v| v.warnings.iter().map(move |w| format!("{} [{}]: {w}", v.source_uri, v.sheet_name)))
+                            .collect();
+                        if !warns.is_empty() {
+                            content.push(json!({ "type": "text", "text": format!("[warnings]\n{}", warns.join("\n")) }));
                         }
                         rpc_ok(id, json!({ "content": content }))
                     }

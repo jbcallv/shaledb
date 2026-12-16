@@ -42,13 +42,20 @@ ORDER BY img.file ASC
 
 If `tesseract` is on `PATH` or `SHALE_OCR=vision` with `SHALE_LLM_KEY` is set, the `text` column automatically populates with OCR output.
 
-## Cloud Connectors (`gdrive://`, `dropbox://`, `s3://`, `gs://`, `https://`)
+## Cloud Connectors (`gdrive://`, `dropbox://`, `s3://`, `gs://`, `onedrive://`, `sharepoint://`, `https://`)
 
 Remote files sync incrementally into `.shale_cache/remote/` using `ETag` / `md5Checksum` / `content_hash`:
 
 ```sql
 -- Google Drive folder or file ID (exports Google Sheets -> .xlsx, Docs -> .docx)
 FROM source("gdrive://1A2B3C4D5E_FOLDER_ID")
+EXTRACT { vendor: STRING, amount: CURRENCY }
+
+-- SharePoint site document library or OneDrive path (SHALE_SHAREPOINT_TOKEN / SHALE_ONEDRIVE_TOKEN)
+FROM source("sharepoint://sites/SITE_ID/Finance/2026")
+EXTRACT { vendor: STRING, amount: CURRENCY }
+
+FROM source("onedrive:///Finance/2026")
 EXTRACT { vendor: STRING, amount: CURRENCY }
 
 -- Dropbox path

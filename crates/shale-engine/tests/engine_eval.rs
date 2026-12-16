@@ -464,3 +464,46 @@ async fn empty_dir_in_quarantine_and_semantic_returns_zero_rows() {
     let err = engine.execute(&strict_q).await.err().expect("strict empty folder errors");
     assert!(err.to_string().contains("empty_folder"));
 }
+
+#[tokio::test]
+async fn extract_star_multi_sheet_returns_result_sets_and_semantic_explains_skips() {
+    let dir = tempdir().unwrap();
+    let wb_path = dir.path().join("multi.xlsx");
+    let mut wb = Workbook::new();
+    let ws1 = wb.add_worksheet();
+    ws1.set_name("Invoices").unwrap();
+    ws1.write_string(0, 0, "Vendor").unwrap();
+    ws1.write_string(0, 1, "Amount").unwrap();
+    ws1.write_string(1, 0, "Acme").unwrap();
+    ws1.write_number(1, 1, 120.5).unwrap();
+
+    let ws2 = wb.add_worksheet();
+    ws2.set_name("Headcount").unwrap();
+    ws2.write_string(0, 0, "Department").unwrap();
+    ws2.write_string(0, 1, "Seats").unwrap();
+    ws2.write_string(1, 0, "Engineering").unwrap();
+    ws2.write_number(1, 1, 14).unwrap();
+    wb.save(&wb_path).unwrap();
+
+    let engine = ShaleEngine::new(dir.path().join("cache")).unwrap();
+    let q_multi = format!(r#"FROM source("{}") EXTRACT *"#, wb_path.display());
+    let res_multi = engine.execute(&q_multi).await.unwrap();
+    assert_eq!(res_multi.result_sets.len(), 2);
+
+    let sem_dir = dir.path().join("sem_mix");
+    fs::create_dir_all(&sem_dir).unwrap();
+    fs::write(sem_dir.join("good.csv"), "vendor,amount\nAcme,$50.00\n").unwrap();
+    fs::write(sem_dir.join("notes.csv"), "author,comment\nJoe,hello world\n").unwrap();
+    let q_sem = format!(
+        r#"FROM source("{}") MODE SEMANTIC EXTRACT {{ vendor: STRING, amount: CURRENCY }}"#,
+        sem_dir.display()
+    );
+    let res_sem = engine.execute(&q_sem).await.unwrap();
+    let rows: usize = res_sem.batches.iter().map(|b| b.num_rows()).sum();
+    assert_eq!(rows, 1);
+    assert!(
+        res_sem.verifications.iter().any(|v| v.source_uri.contains("notes.csv") && !v.warnings.is_empty()),
+        "expected SEMANTIC warning explaining skipped notes.csv: {:?}",
+        res_sem.verifications
+    );
+}

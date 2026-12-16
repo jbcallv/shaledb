@@ -1,4 +1,4 @@
-use crate::format::render_batches;
+use crate::format::render_result_sets;
 use crate::OutputFormat;
 use serde_json::json;
 use shale_connectors::{discover_sources, read_sheets, template_signature, CloudAuth};
@@ -23,7 +23,7 @@ pub async fn run_query(cache_dir: &Path, query: &str, format: OutputFormat) -> R
     let sql = owned_query.as_deref().unwrap_or(query);
     let engine = ShaleEngine::new(cache_dir)?;
     let result = engine.execute(sql).await?;
-    println!("{}", render_batches(&result.batches, format)?);
+    println!("{}", render_result_sets(&result.result_sets, &result.batches, format)?);
     eprintln!(
         "[shale] files={} hits={} synthesized={} written={} skipped={} quarantined={} elapsed={}ms",
         result.stats.files_scanned,
@@ -36,6 +36,11 @@ pub async fn run_query(cache_dir: &Path, query: &str, format: OutputFormat) -> R
     );
     for q in &result.quarantined {
         eprintln!("[quarantine] {} -> {}", q.source_uri, q.reason);
+    }
+    for v in &result.verifications {
+        for w in &v.warnings {
+            eprintln!("[warning] {} [{}]: {w}", v.source_uri, v.sheet_name);
+        }
     }
     Ok(())
 }

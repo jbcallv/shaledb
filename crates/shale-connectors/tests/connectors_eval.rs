@@ -232,4 +232,19 @@ fn reads_pptx_image_dhash_spatial_pdf_and_postgres_uri() {
     assert_eq!(objs[0].key, "a/inv.xlsx");
     assert_eq!(objs[0].etag, "e1");
     assert_eq!(next.as_deref(), Some("t2"));
+
+    // 8. OneDrive & SharePoint URI guards + legacy .xls error message
+    assert!(is_remote_uri("onedrive:///Finance/Q4"));
+    assert!(is_remote_uri("sharepoint://sites/site123/Shared"));
+    let od_err = resolve_remote_entries("onedrive:///Finance", dir.path(), &CloudAuth::default()).unwrap_err();
+    assert!(od_err.to_string().contains("SHALE_ONEDRIVE_TOKEN"));
+    let sp_err = resolve_remote_entries("sharepoint://sites/s1/Docs", dir.path(), &CloudAuth::default()).unwrap_err();
+    assert!(sp_err.to_string().contains("SHALE_SHAREPOINT_TOKEN"));
+
+    let bad_xls = dir.path().join("broken_old.xls");
+    fs::write(&bad_xls, b"NOT_AN_OLE2_OR_BIFF_WORKBOOK").unwrap();
+    let bad_srcs = discover_sources(bad_xls.to_str().unwrap()).unwrap();
+    assert_eq!(bad_srcs.len(), 1);
+    let xls_err = read_sheets(&bad_srcs[0]).unwrap_err();
+    assert!(xls_err.to_string().contains("re-save as .xlsx or .csv"), "got: {xls_err}");
 }

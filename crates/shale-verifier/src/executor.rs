@@ -77,18 +77,56 @@ pub fn verify_and_extract(
 }
 
 fn find_end_row(sheet: &RawSheet, plan: &ExtractionPlan) -> Option<usize> {
-    let mut end_row = None;
-    for r in plan.data_start_row..sheet.rows.len() {
-        let Some(row) = sheet.rows.get(r) else { continue };
-        let matches = row.iter().any(|cell| {
-            let lower = cell.as_text().trim().to_ascii_lowercase();
-            plan.end_markers.iter().any(|m| lower == *m || lower.starts_with(m))
-        });
-        if matches {
-            end_row = Some(r);
-        }
+    let markers: Vec<(usize, bool)> = (plan.data_start_row..sheet.rows.len())
+        .filter_map(|r| {
+            let row = sheet.rows.get(r)?;
+            let matches = row.iter().any(|cell| {
+                let lower = cell.as_text().trim().to_ascii_lowercase();
+                plan.end_markers
+                    .iter()
+                    .any(|m| lower == *m || lower == format!("{m}:") || lower.starts_with(&format!("{m}:")))
+            });
+            if !matches {
+                return None;
+            }
+            let is_grand = row.iter().any(|cell| {
+                let l = cell.as_text().trim().to_ascii_lowercase();
+                l.contains("grand total") || l.contains("net total")
+            });
+            Some((r, is_grand))
+        })
+        .collect();
+
+    let &(last_r, is_grand) = markers.last()?;
+    if markers.len() > 1 && !is_grand {
+        return None;
     }
-    end_row
+    let data_after = (last_r + 1..sheet.rows.len())
+        .filter(|&r| {
+            sheet.non_empty_count(r) >= 2 && !row_matches_skip_keywords(sheet, r, plan)
+        })
+        .count();
+    if data_after > 0 && !is_grand {
+        return None;
+    }
+    Some(last_r)
+}
+
+fn row_matches_skip_keywords(sheet: &RawSheet, row_idx: usize, plan: &ExtractionPlan) -> bool {
+    let Some(row) = sheet.rows.get(row_idx) else { return true };
+    row.iter().any(|cell| {
+        let lower = cell.as_text().trim().to_ascii_lowercase();
+        let compact = lower.replace(['-', '_'], "");
+        plan.skip_keywords.iter().any(|kw| {
+            let kc = kw.replace(['-', '_'], "");
+            lower == *kw
+                || lower.starts_with(&format!("{kw} "))
+                || lower.starts_with(&format!("{kw}:"))
+                || compact == kc
+                || compact.starts_with(&format!("{kc} "))
+                || compact.starts_with(&format!("{kc}:"))
+        })
+    })
 }
 
 fn should_skip_row(sheet: &RawSheet, row_idx: usize, plan: &ExtractionPlan) -> bool {
@@ -105,13 +143,7 @@ fn should_skip_row(sheet: &RawSheet, row_idx: usize, plan: &ExtractionPlan) -> b
         return true;
     }
 
-    let Some(row) = sheet.rows.get(row_idx) else { return true };
-    row.iter().any(|cell| {
-        let lower = cell.as_text().trim().to_ascii_lowercase();
-        plan.skip_keywords
-            .iter()
-            .any(|kw| lower == *kw || lower.starts_with(&format!("{kw} ")) || lower.starts_with(&format!("{kw}:")))
-    })
+    row_matches_skip_keywords(sheet, row_idx, plan)
 }
 
 fn parse_row(

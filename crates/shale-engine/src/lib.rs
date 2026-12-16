@@ -4,5 +4,5 @@ pub mod semantic;
 pub mod sink;
 pub mod udf;
 
-pub use engine::{ExecutionStats, QueryResult, ShaleEngine};
+pub use engine::{ExecutionStats, QueryResult, ResultSet, ShaleEngine};
 pub use schema_ops::{QuarantinedFile, TemplateCluster};

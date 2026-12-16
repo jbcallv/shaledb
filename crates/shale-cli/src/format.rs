@@ -4,7 +4,41 @@ use datafusion::arrow::datatypes::DataType as ArrowType;
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::arrow::util::pretty::pretty_format_batches;
 use serde_json::{Map, Value as JsonVal};
+use shale_engine::ResultSet;
 use shale_types::{Result, ShaleError};
+
+pub fn render_result_sets(sets: &[ResultSet], fallback: &[RecordBatch], format: OutputFormat) -> Result<String> {
+    if sets.len() <= 1 {
+        return render_batches(fallback, format);
+    }
+    match format {
+        OutputFormat::Table => {
+            let mut blocks = Vec::with_capacity(sets.len());
+            for s in sets {
+                let tbl = pretty_format_batches(&s.batches).map_err(|e| ShaleError::Engine(e.to_string()))?;
+                blocks.push(format!("=== {} ===\n{tbl}", s.name));
+            }
+            Ok(blocks.join("\n\n"))
+        }
+        OutputFormat::Csv => {
+            let mut blocks = Vec::with_capacity(sets.len());
+            for s in sets {
+                blocks.push(format!("# {}\n{}", s.name, render_csv(&s.batches)?));
+            }
+            Ok(blocks.join("\n\n"))
+        }
+        OutputFormat::Json => {
+            let mut out = Vec::with_capacity(sets.len());
+            for s in sets {
+                let raw = render_json(&s.batches)?;
+                let rows: JsonVal = serde_json::from_str(&raw).unwrap_or_else(|_| serde_json::json!([]));
+                out.push(serde_json::json!({ "name": s.name, "rows": rows }));
+            }
+            serde_json::to_string_pretty(&serde_json::json!({ "result_sets": out }))
+                .map_err(|e| ShaleError::Engine(e.to_string()))
+        }
+    }
+}
 
 pub fn render_batches(batches: &[RecordBatch], format: OutputFormat) -> Result<String> {
     match format {

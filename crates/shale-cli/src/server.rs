@@ -28,6 +28,7 @@ struct QueryPayload {
     gdrive_token: Option<String>,
     dropbox_token: Option<String>,
     gcs_token: Option<String>,
+    onedrive_token: Option<String>,
     s3_auth: Option<S3Auth>,
 }
 
@@ -38,6 +39,7 @@ struct InspectPayload {
     gdrive_token: Option<String>,
     dropbox_token: Option<String>,
     gcs_token: Option<String>,
+    onedrive_token: Option<String>,
     s3_auth: Option<S3Auth>,
 }
 
@@ -49,6 +51,7 @@ struct VerifyPayload {
     gdrive_token: Option<String>,
     dropbox_token: Option<String>,
     gcs_token: Option<String>,
+    onedrive_token: Option<String>,
     s3_auth: Option<S3Auth>,
 }
 
@@ -142,6 +145,8 @@ async fn handle_conn(mut stream: TcpStream, pool: Arc<EnginePool>) -> Result<()>
             "gdrive": env_auth.gdrive_token.is_some(),
             "dropbox": env_auth.dropbox_token.is_some(),
             "gcs": env_auth.gcs_token.is_some(),
+            "onedrive": env_auth.onedrive_token.is_some(),
+            "sharepoint": env_auth.onedrive_token.is_some(),
             "s3": env_auth.s3_auth.is_some(),
             "ocr": ocr
         });
@@ -155,7 +160,7 @@ async fn handle_conn(mut stream: TcpStream, pool: Arc<EnginePool>) -> Result<()>
             Ok(e) => e,
             Err(e) => return write_json(&mut stream, 400, &json!({"error": e.to_string()}).to_string()).await,
         };
-        let auth = merge_auth(p.gdrive_token, p.dropbox_token, p.gcs_token, p.s3_auth);
+        let auth = merge_auth(p.gdrive_token, p.dropbox_token, p.gcs_token, p.onedrive_token, p.s3_auth);
         let pat = p.pattern;
         let res = tokio::task::spawn_blocking(move || inspect_json(&engine, &pat, &auth, pool.cloud_only))
             .await
@@ -176,7 +181,7 @@ async fn handle_conn(mut stream: TcpStream, pool: Arc<EnginePool>) -> Result<()>
         if pool.cloud_only && !is_remote_uri(&p.pattern) {
             return write_json(&mut stream, 400, &json!({"error": "local paths disabled in hosted mode"}).to_string()).await;
         }
-        let auth = merge_auth(p.gdrive_token, p.dropbox_token, p.gcs_token, p.s3_auth);
+        let auth = merge_auth(p.gdrive_token, p.dropbox_token, p.gcs_token, p.onedrive_token, p.s3_auth);
         let pat = p.pattern;
         let res = tokio::task::spawn_blocking(move || -> Result<Vec<_>> {
             let mut clusters = engine.discover_schemas(&pat, &auth)?;
@@ -200,7 +205,7 @@ async fn handle_conn(mut stream: TcpStream, pool: Arc<EnginePool>) -> Result<()>
             Ok(e) => e,
             Err(e) => return write_json(&mut stream, 400, &json!({"error": e.to_string()}).to_string()).await,
         };
-        let auth = merge_auth(p.gdrive_token, p.dropbox_token, p.gcs_token, p.s3_auth);
+        let auth = merge_auth(p.gdrive_token, p.dropbox_token, p.gcs_token, p.onedrive_token, p.s3_auth);
         let (pat, sch) = (p.pattern, p.schema);
         let res = tokio::task::spawn_blocking(move || verify_json(&engine, &pat, &sch, &auth, pool.cloud_only))
             .await
@@ -218,7 +223,7 @@ async fn handle_conn(mut stream: TcpStream, pool: Arc<EnginePool>) -> Result<()>
             Ok(e) => e,
             Err(e) => return write_json(&mut stream, 400, &json!({"error": e.to_string()}).to_string()).await,
         };
-        let auth = merge_auth(p.gdrive_token, p.dropbox_token, p.gcs_token, p.s3_auth);
+        let auth = merge_auth(p.gdrive_token, p.dropbox_token, p.gcs_token, p.onedrive_token, p.s3_auth);
         return match engine.execute_with_auth(&p.query, &auth).await {
             Ok(res) => {
                 let cols: Vec<Value> = res
@@ -234,9 +239,33 @@ async fn handle_conn(mut stream: TcpStream, pool: Arc<EnginePool>) -> Result<()>
                     .unwrap_or_default();
                 let rows_json = render_batches(&res.batches, OutputFormat::Json)?;
                 let rows_val: Value = serde_json::from_str(&rows_json).unwrap_or_else(|_| json!([]));
+                let sets_val: Vec<Value> = if res.result_sets.len() > 1 {
+                    res.result_sets
+                        .iter()
+                        .map(|rs| {
+                            let s_cols: Vec<Value> = rs
+                                .batches
+                                .first()
+                                .map(|b| {
+                                    b.schema()
+                                        .fields()
+                                        .iter()
+                                        .map(|f| json!({"name": f.name(), "type": format!("{:?}", f.data_type())}))
+                                        .collect()
+                                })
+                                .unwrap_or_default();
+                            let s_rows_raw = render_batches(&rs.batches, OutputFormat::Json).unwrap_or_else(|_| "[]".into());
+                            let s_rows: Value = serde_json::from_str(&s_rows_raw).unwrap_or_else(|_| json!([]));
+                            json!({ "name": rs.name, "columns": s_cols, "rows": s_rows })
+                        })
+                        .collect()
+                } else {
+                    Vec::new()
+                };
                 let resp = json!({
                     "columns": cols,
                     "rows": rows_val,
+                    "result_sets": sets_val,
                     "verifications": res.verifications,
                     "quarantined": res.quarantined,
                     "stats": {
@@ -364,6 +393,7 @@ fn merge_auth(
     gdrive: Option<String>,
     dropbox: Option<String>,
     gcs: Option<String>,
+    onedrive: Option<String>,
     s3_auth: Option<S3Auth>,
 ) -> CloudAuth {
     let env = CloudAuth::from_env();
@@ -371,6 +401,7 @@ fn merge_auth(
         gdrive_token: gdrive.filter(|s| !s.is_empty()).or(env.gdrive_token),
         dropbox_token: dropbox.filter(|s| !s.is_empty()).or(env.dropbox_token),
         gcs_token: gcs.filter(|s| !s.is_empty()).or(env.gcs_token),
+        onedrive_token: onedrive.filter(|s| !s.is_empty()).or(env.onedrive_token),
         s3_auth: s3_auth.or(env.s3_auth),
     }
 }

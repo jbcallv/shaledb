@@ -53,6 +53,12 @@ fn read_xlsx(source: &SourceFile) -> Result<Vec<RawSheet>> {
                     return Ok(parse_html_tables(&raw, &source.path.display().to_string(), &source.content_hash));
                 }
             }
+            if source.path.extension().and_then(|e| e.to_str()).is_some_and(|e| e.eq_ignore_ascii_case("xls")) {
+                return Err(ShaleError::Connector(format!(
+                    "could not read legacy .xls '{}' ({cal_err}) — re-save as .xlsx or .csv",
+                    source.path.display()
+                )));
+            }
             Err(ShaleError::Connector(cal_err.to_string()))
         }
     }

@@ -35,6 +35,34 @@
   <sub>Full 1080p MP4s: <a href="media/demos/clip1_euses_809_files.mp4">809 Real Corporate Spreadsheets (14ms warm)</a> · <a href="media/demos/clip2_quarantine_postgres_sync.mp4">Quarantine + Incremental Sync (2ms)</a></sub>
 </p>
 
+### 60-Second Try
+
+**Install** (`pip`, prebuilt [Release](https://github.com/jbcallv/shaledb/releases) binary, Docker, or `cargo build --release --bin shale`):
+
+```zsh
+pip install shaledb
+```
+
+**Query any messy folder** (`MODE QUARANTINE`, exact cell provenance, zero custom parsers):
+
+```zsh
+shale query 'FROM source("./invoices") MODE QUARANTINE EXTRACT { bill_to: STRING, amount: CURRENCY } WITH PROVENANCE'
+```
+
+**Result:**
+
+```text
++-----------------------+----------+----------------------------------------------------------+
+| bill_to               | amount   | _provenance                                              |
++-----------------------+----------+----------------------------------------------------------+
+| Northwind Logistics   | 12500.00 | inv_q4.xlsx [Sheet1 R12:C4] · hash:a19f02 · TotalCheck   |
+| Summit Freight LLC    |  4820.50 | oct_bill.pdf [p2 R4:C2]    · hash:8b3d11 · TotalCheck   |
++-----------------------+----------+----------------------------------------------------------+
+[shale] files=24 cached=23 quarantined=1 (bad_scan.xlsx: TotalCheck 1420.00 != 1200.00) elapsed=9ms
+```
+
+Runs 100% locally or inside your VPC — read-only source access, zero data egress. See [Deployment & Security](docs/deployment-and-security.md).
+
 ---
 
 ## Try the demo app

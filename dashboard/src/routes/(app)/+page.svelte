@@ -20,6 +20,7 @@
   let toolUri = $state('');
   let schemaFields = $state<SchemaColumn[]>([]);
   let result = $state<QueryResult | null>(null);
+  let activeSet = $state(0);
   let showChecks = $state(false);
   let error = $state('');
   let running = $state(false);
@@ -152,6 +153,7 @@
     showChecks = false;
     try {
       result = await api.query(text);
+      activeSet = 0;
     } catch (e) {
       error = (e as Error).message;
       result = null;
@@ -208,16 +210,23 @@
     return String(v);
   };
   const checks = $derived(result?.verifications.reduce((n, v) => n + v.checks_passed, 0) ?? 0);
+  const warnCount = $derived(result?.verifications.reduce((n, v) => n + v.warnings.length, 0) ?? 0);
+  const activeCols = $derived(
+    (result?.result_sets && result.result_sets.length > 1 ? result.result_sets[activeSet]?.columns : undefined) ?? result?.columns ?? []
+  );
+  const activeRows = $derived(
+    (result?.result_sets && result.result_sets.length > 1 ? result.result_sets[activeSet]?.rows : undefined) ?? result?.rows ?? []
+  );
   const hasInto = $derived(/\bINTO\s+(postgres|pg|parquet|csv)\s*\(/i.test(text));
 
   function exportCsv() {
     if (!result) return;
-    const cols = result.columns.map((c) => c.name);
+    const cols = activeCols.map((c) => c.name);
     const esc = (v: unknown) => {
       const s = v === null || v === undefined ? '' : String(v);
       return /[",\n]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
     };
-    const csv = [cols.join(','), ...result.rows.map((r) => cols.map((c) => esc(r[c])).join(','))].join('\n');
+    const csv = [cols.join(','), ...activeRows.map((r) => cols.map((c) => esc(r[c])).join(','))].join('\n');
     const a = document.createElement('a');
     a.href = URL.createObjectURL(new Blob([csv], { type: 'text/csv' }));
     a.download = `${name || 'query'}.csv`;
@@ -348,12 +357,12 @@
       <section class="card results" aria-label="Results">
         <div class="bar">
           <div class="stats">
-            <span>{result.rows.length} rows</span>
+            <span>{activeRows.length} rows</span>
             <span class="mono">{result.stats.elapsed_ms} ms</span>
             <span class="dim">{result.stats.files_scanned} files</span>
             {#if result.verifications.length > 0}
-              <button type="button" class="checks-btn" onclick={() => (showChecks = !showChecks)}>
-                ✓ {checks} check{checks === 1 ? '' : 's'} passed {showChecks ? '▴' : '▾'}
+              <button type="button" class="checks-btn" class:warn-btn={checks === 0 && warnCount > 0} onclick={() => (showChecks = !showChecks)}>
+                {#if checks > 0}✓ {checks} check{checks === 1 ? '' : 's'} passed{:else if warnCount > 0}{warnCount} skipped/warning{warnCount === 1 ? '' : 's'}{:else}Verification details{/if} {showChecks ? '▴' : '▾'}
               </button>
             {/if}
             {#if result.quarantined.length}<a href="/syncs">{result.quarantined.length} file{result.quarantined.length > 1 ? 's' : ''} quarantined →</a>{/if}
@@ -387,18 +396,25 @@
             </table>
           </div>
         {/if}
+        {#if result.result_sets && result.result_sets.length > 1}
+          <div class="set-tabs">
+            {#each result.result_sets as rs, i}
+              <button type="button" class:on={activeSet === i} onclick={() => (activeSet = i)}>{rs.name} ({rs.rows.length})</button>
+            {/each}
+          </div>
+        {/if}
         <div class="table-wrap">
           <table class="t">
-            <thead><tr>{#each result.columns as c}<th scope="col" class:r={result.rows.some((r) => isNumber(r[c.name]))}>{c.name === '_provenance' ? 'source' : c.name}</th>{/each}</tr></thead>
+            <thead><tr>{#each activeCols as c}<th scope="col" class:r={activeRows.some((r) => isNumber(r[c.name]))}>{c.name === '_provenance' ? 'source' : c.name}</th>{/each}</tr></thead>
             <tbody>
-              {#each result.rows as row}
+              {#each activeRows as row}
                 <tr>
-                  {#each result.columns as c}
+                  {#each activeCols as c}
                     <td class:r={isNumber(row[c.name])} class:mono={c.name === '_provenance' || isNumber(row[c.name]) || c.type.startsWith('Date')} class:prov={c.name === '_provenance'}>{fmt(row[c.name], c.type)}</td>
                   {/each}
                 </tr>
               {:else}
-                <tr><td colspan={Math.max(result.columns.length, 1)} class="empty">No rows matched.</td></tr>
+                <tr><td colspan={Math.max(activeCols.length, 1)} class="empty">No rows matched.</td></tr>
               {/each}
             </tbody>
           </table>
@@ -465,6 +481,11 @@
   .ok { color: var(--ok); }
   .checks-btn { border: 0; background: transparent; padding: 2px 6px; border-radius: 6px; color: var(--ok); font: inherit; cursor: pointer; }
   .checks-btn:hover { background: var(--ok-soft); }
+  .checks-btn.warn-btn { color: var(--accent); }
+  .checks-btn.warn-btn:hover { background: var(--warn-soft); }
+  .set-tabs { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px 14px; border-bottom: 1px solid var(--border); background: var(--raised); }
+  .set-tabs button { border: 1px solid var(--border); border-radius: 7px; background: var(--surface); color: var(--muted); padding: 4px 10px; font: 500 12px var(--mono); cursor: pointer; }
+  .set-tabs button.on { border-color: var(--accent); color: var(--accent); background: rgba(240, 163, 94, 0.08); }
   .checks-panel { border-bottom: 1px solid var(--border); background: var(--bg); }
   .prov { color: var(--dim); font-size: 12px; }
   .hint { padding: 28px; display: flex; flex-direction: column; align-items: center; gap: 8px; color: var(--muted); font-size: 14px; }

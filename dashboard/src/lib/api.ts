@@ -48,6 +48,11 @@ export interface Source {
 export interface QueryResult {
   columns: { name: string; type: string }[];
   rows: Record<string, unknown>[];
+  result_sets?: {
+    name: string;
+    columns: { name: string; type: string }[];
+    rows: Record<string, unknown>[];
+  }[];
   verifications: {
     source_uri: string;
     sheet_name: string;

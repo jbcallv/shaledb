@@ -17,7 +17,7 @@ use shale_lang::{parse_query, plan_query, QueryPlan, SourceTarget};
 use shale_synthesizer::{infer_sheet_schema, ExtractionPlan, StructuralSynthesizer, Synthesizer};
 use shale_types::{parse_value, ColumnSpec, DataType, ExecutionMode, Result, Schema, ShaleError};
 use shale_verifier::{verify_and_extract, VerificationReport};
-use std::collections::HashMap;
+use std::collections::{BTreeMap, HashMap};
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex};
@@ -36,8 +36,15 @@ pub struct ExecutionStats {
     pub elapsed_ms: u128,
 }
 
+#[derive(Debug, Clone)]
+pub struct ResultSet {
+    pub name: String,
+    pub batches: Vec<RecordBatch>,
+}
+
 pub struct QueryResult {
     pub batches: Vec<RecordBatch>,
+    pub result_sets: Vec<ResultSet>,
     pub verifications: Vec<VerificationReport>,
     pub quarantined: Vec<QuarantinedFile>,
     pub stats: ExecutionStats,
@@ -50,6 +57,8 @@ pub struct ShaleEngine {
     udfs: Vec<ScalarUDF>,
     cloud_only: bool,
 }
+
+type SheetExtractOutput = (Vec<(String, RecordBatch)>, Vec<VerificationReport>);
 
 impl ShaleEngine {
     pub fn new(cache_dir: impl AsRef<Path>) -> Result<Self> {
@@ -107,19 +116,24 @@ impl ShaleEngine {
             ctx.register_udf(udf.clone());
         }
 
+        let mut auto_groups: Vec<ResultSet> = Vec::new();
         for (cte_name, cte_plan) in &plan.ctes {
-            let df = self
+            let (df, _) = self
                 .execute_plan_df(&ctx, cte_plan, auth, &mut stats, &mut verifications, &mut quarantined)
                 .await?;
             ctx.register_table(cte_name, df.into_view())
                 .map_err(|e| ShaleError::Engine(e.to_string()))?;
         }
 
-        let df = self
+        let (df, raw_groups) = self
             .execute_plan_df(&ctx, &plan, auth, &mut stats, &mut verifications, &mut quarantined)
             .await?;
         let schema = Arc::new(df.schema().as_arrow().clone());
         let mut batches = df.collect().await.map_err(|e| ShaleError::Engine(e.to_string()))?;
+
+        if raw_groups.len() > 1 && plan.ctes.is_empty() && plan.joins.is_empty() && plan.into_sink.is_none() {
+            auto_groups = self.query_result_sets(&plan, &raw_groups).await?;
+        }
 
         if let Some(sink) = &plan.into_sink {
             let (projected_schema, projected_batches) = project_batches(&schema, &batches, &sink.values)?;
@@ -130,9 +144,43 @@ impl ShaleEngine {
             stats.sink_skipped = skipped;
         }
 
+        let result_sets = if auto_groups.len() > 1 {
+            auto_groups
+        } else {
+            vec![ResultSet { name: "default".into(), batches: batches.clone() }]
+        };
+
         stats.elapsed_ms = start.elapsed().as_millis();
 
-        Ok(QueryResult { batches, verifications, quarantined, stats })
+        Ok(QueryResult { batches, result_sets, verifications, quarantined, stats })
+    }
+
+    async fn query_result_sets(&self, plan: &QueryPlan, groups: &[ResultSet]) -> Result<Vec<ResultSet>> {
+        let mut out = Vec::with_capacity(groups.len());
+        let mut seen_names: HashMap<String, usize> = HashMap::new();
+        for g in groups {
+            let Some(first) = g.batches.first() else { continue };
+            let group_ctx = SessionContext::new();
+            for udf in &self.udfs {
+                group_ctx.register_udf(udf.clone());
+            }
+            let filtered = if plan.semantic_predicates.is_empty() {
+                g.batches.clone()
+            } else {
+                filter_batches_semantically(g.batches.clone(), &plan.semantic_predicates)?
+            };
+            let table = MemTable::try_new(first.schema(), vec![filtered])
+                .map_err(|e| ShaleError::Engine(e.to_string()))?;
+            group_ctx
+                .register_table(&plan.primary_alias, Arc::new(table))
+                .map_err(|e| ShaleError::Engine(e.to_string()))?;
+            let Ok(df) = group_ctx.sql(&plan.sql_query).await else { continue };
+            let Ok(collected) = df.collect().await else { continue };
+            let n = seen_names.entry(g.name.clone()).and_modify(|v| *v += 1).or_insert(1);
+            let label = if *n == 1 { g.name.clone() } else { format!("{} ({n})", g.name) };
+            out.push(ResultSet { name: label, batches: collected });
+        }
+        Ok(out)
     }
 
     async fn execute_plan_df(
@@ -143,10 +191,11 @@ impl ShaleEngine {
         stats: &mut ExecutionStats,
         verifications: &mut Vec<VerificationReport>,
         quarantined: &mut Vec<QuarantinedFile>,
-    ) -> Result<datafusion::prelude::DataFrame> {
+    ) -> Result<(datafusion::prelude::DataFrame, Vec<ResultSet>)> {
+        let mut groups = Vec::new();
         match &plan.primary_target {
             SourceTarget::Uri(uri) => {
-                let pq = self.materialize_source(
+                let (pq, raw_groups) = self.materialize_source(
                     uri,
                     &plan.extract,
                     plan.auto_extract,
@@ -156,6 +205,7 @@ impl ShaleEngine {
                     verifications,
                     quarantined,
                 )?;
+                groups = raw_groups;
                 match pq {
                     Some(path) => {
                         self.register_alias(ctx, &plan.primary_alias, &[path], &plan.semantic_predicates)
@@ -179,7 +229,7 @@ impl ShaleEngine {
             match target {
                 SourceTarget::Uri(uri) => {
                     let join_schema = self.infer_source_schema(uri, auth)?;
-                    let pq = self.materialize_source(
+                    let (pq, _) = self.materialize_source(
                         uri,
                         &join_schema,
                         false,
@@ -204,9 +254,11 @@ impl ShaleEngine {
             }
         }
 
-        ctx.sql(&plan.sql_query)
+        let df = ctx
+            .sql(&plan.sql_query)
             .await
-            .map_err(|e| ShaleError::Engine(e.to_string()))
+            .map_err(|e| ShaleError::Engine(e.to_string()))?;
+        Ok((df, groups))
     }
 
     fn discover_uri(&self, uri: &str, auth: &CloudAuth) -> Result<Vec<FileEntry>> {
@@ -230,11 +282,11 @@ impl ShaleEngine {
         stats: &mut ExecutionStats,
         verifications: &mut Vec<VerificationReport>,
         quarantined: &mut Vec<QuarantinedFile>,
-    ) -> Result<Option<PathBuf>> {
+    ) -> Result<(Option<PathBuf>, Vec<ResultSet>)> {
         let entries = self.discover_uri(uri, auth)?;
         if entries.is_empty() {
             if matches!(mode, ExecutionMode::Quarantine | ExecutionMode::Semantic) {
-                return Ok(None);
+                return Ok((None, Vec::new()));
             }
             return Err(ShaleError::Connector(format!("no supported sources matched '{uri}'")));
         }
@@ -242,7 +294,7 @@ impl ShaleEngine {
         stats.files_scanned += sources.len();
 
         let mode_tag = mode_cache_tag(mode);
-        let schema_sig = if auto_extract { "auto_v1".into() } else { schema.signature() };
+        let schema_sig = if auto_extract { "auto_v2".into() } else { schema.signature() };
         let hash_pairs: Vec<(String, String)> = sources
             .iter()
             .map(|s| (s.path.display().to_string(), s.content_hash.clone()))
@@ -250,7 +302,9 @@ impl ShaleEngine {
         let ds_key = ShaleCache::dataset_key(&hash_pairs, &format!("{mode_tag}:{schema_sig}"));
         let quar_key = format!("quar:{ds_key}");
 
-        if let Some(compacted) = self.cache.get_parquet(&ds_key) {
+        if !auto_extract
+            && let Some(compacted) = self.cache.get_parquet(&ds_key)
+        {
             stats.cache_hits += sources.len();
             if mode == ExecutionMode::Quarantine
                 && let Some(raw) = self.cache.get_sink_state(&quar_key)?
@@ -259,7 +313,7 @@ impl ShaleEngine {
                 stats.quarantined_count += cached_q.len();
                 quarantined.extend(cached_q);
             }
-            return Ok(Some(compacted));
+            return Ok((Some(compacted), Vec::new()));
         }
 
         let sheets_count = AtomicUsize::new(0);
@@ -268,10 +322,11 @@ impl ShaleEngine {
         let shard_hits = AtomicUsize::new(0);
         let mut stream: Option<StreamingParquetWriter> = None;
         let mut auto_batches: Vec<RecordBatch> = Vec::new();
+        let mut layout_map: BTreeMap<String, (String, Vec<RecordBatch>)> = BTreeMap::new();
         let mut local_quar: Vec<QuarantinedFile> = Vec::new();
 
         for chunk in sources.chunks(256) {
-            type FileBatchOut = (String, Result<(Vec<RecordBatch>, Vec<VerificationReport>)>);
+            type FileBatchOut = (String, Result<(Vec<(String, RecordBatch)>, Vec<VerificationReport>)>);
             let per_file: Vec<FileBatchOut> = chunk
                 .par_iter()
                 .map(|src| {
@@ -295,9 +350,16 @@ impl ShaleEngine {
                 match res {
                     Ok((batches, reps)) => {
                         if auto_extract {
-                            auto_batches.extend(batches);
+                            for (sheet_name, b) in batches {
+                                let key = arrow_layout_key(&b);
+                                let entry = layout_map
+                                    .entry(key)
+                                    .or_insert_with(|| (sheet_name, Vec::new()));
+                                entry.1.push(b.clone());
+                                auto_batches.push(b);
+                            }
                         } else {
-                            for b in batches {
+                            for (_, b) in batches {
                                 if stream.is_none() {
                                     stream = Some(self.cache.begin_parquet_stream(&ds_key, b.schema())?);
                                 }
@@ -315,6 +377,15 @@ impl ShaleEngine {
                     {
                         if mode == ExecutionMode::Quarantine {
                             local_quar.push(QuarantinedFile { source_uri, reason: e.to_string() });
+                        } else if verifications.len() < 1000 {
+                            verifications.push(VerificationReport {
+                                source_uri,
+                                sheet_name: "*".into(),
+                                rows_extracted: 0,
+                                rows_skipped: 0,
+                                checks_passed: 0,
+                                warnings: vec![e.to_string()],
+                            });
                         }
                     }
                     Err(e) => return Err(e),
@@ -335,20 +406,25 @@ impl ShaleEngine {
         if auto_extract {
             if auto_batches.is_empty() {
                 if matches!(mode, ExecutionMode::Quarantine | ExecutionMode::Semantic) {
-                    return Ok(None);
+                    return Ok((None, Vec::new()));
                 }
                 return Err(ShaleError::Engine(format!("no rows materialized for '{uri}'")));
             }
-            return write_aligned_auto_parquet(&self.cache, &ds_key, &auto_batches, uri).map(Some);
+            let pq = write_aligned_auto_parquet(&self.cache, &ds_key, &auto_batches, uri)?;
+            let sets: Vec<ResultSet> = layout_map
+                .into_values()
+                .map(|(name, batches)| ResultSet { name, batches })
+                .collect();
+            return Ok((Some(pq), sets));
         }
 
         let Some(writer) = stream else {
             if matches!(mode, ExecutionMode::Quarantine | ExecutionMode::Semantic) {
-                return Ok(None);
+                return Ok((None, Vec::new()));
             }
             return Err(ShaleError::Engine(format!("no rows materialized for '{uri}'")));
         };
-        writer.finish().map(Some)
+        Ok((Some(writer.finish()?), Vec::new()))
     }
 
     fn resolve_hashes(&self, entries: &[FileEntry]) -> Result<Vec<SourceFile>> {
@@ -415,18 +491,21 @@ impl ShaleEngine {
         template_hits: &AtomicUsize,
         synthesized: &AtomicUsize,
         shard_hits: &AtomicUsize,
-    ) -> Result<(Vec<RecordBatch>, Vec<VerificationReport>)> {
+    ) -> Result<SheetExtractOutput> {
         let mode_tag = if mode == ExecutionMode::Semantic { "sem" } else { "strict" };
         let shard_key = ShaleCache::data_key(&src.content_hash, mode_tag, schema_sig);
-        if let Some(batches) = self.cache.get_shard_batches(&shard_key) {
+        if !auto_extract
+            && let Some(batches) = self.cache.get_shard_batches(&shard_key)
+        {
             shard_hits.fetch_add(1, Ordering::Relaxed);
-            return Ok((batches, Vec::new()));
+            return Ok((batches.into_iter().map(|b| (String::new(), b)).collect(), Vec::new()));
         }
 
         let sheets = read_sheets(src)?;
         let mut batches = Vec::new();
         let mut reports = Vec::new();
         let mut last_synth_err = None;
+        let mut skip_reasons = Vec::new();
 
         for sheet in sheets {
             if sheet.rows.is_empty() {
@@ -436,6 +515,7 @@ impl ShaleEngine {
             let sheet_schema = if auto_extract {
                 let inferred = infer_sheet_schema(&sheet);
                 if inferred.columns.is_empty() {
+                    skip_reasons.push(format!("sheet '{}': no header row or typed columns detected", sheet.sheet_name));
                     continue;
                 }
                 inferred
@@ -446,23 +526,45 @@ impl ShaleEngine {
             let plan = match self.resolve_plan(&sheet, &sheet_schema, &sheet_sig, template_hits, synthesized) {
                 Ok(p) => p,
                 Err(e @ ShaleError::Synthesis(_)) => {
+                    skip_reasons.push(format!("sheet '{}': {e}", sheet.sheet_name));
                     last_synth_err = Some(e);
                     continue;
                 }
                 Err(e) => return Err(e),
             };
-            let verified = verify_and_extract(&sheet, &plan, mode)?;
-            reports.push(verified.report.clone());
-            batches.push(to_record_batch(&verified)?);
+            let verified = match verify_and_extract(&sheet, &plan, mode) {
+                Ok(v) => v,
+                Err(e) if auto_extract && mode == ExecutionMode::Semantic => {
+                    skip_reasons.push(format!("sheet '{}': {e}", sheet.sheet_name));
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            let mut rep = verified.report.clone();
+            if rep.rows_extracted == 0 && mode == ExecutionMode::Semantic && rep.warnings.is_empty() {
+                rep.warnings.push(format!("sheet '{}': matched header but yielded 0 data rows", sheet.sheet_name));
+            }
+            reports.push(rep);
+            batches.push((sheet.sheet_name.clone(), to_record_batch(&verified)?));
         }
 
-        if batches.is_empty()
-            && let Some(err) = last_synth_err
-        {
-            return Err(err);
+        if batches.is_empty() {
+            if mode == ExecutionMode::Semantic && !skip_reasons.is_empty() {
+                reports.push(VerificationReport {
+                    source_uri: src.path.display().to_string(),
+                    sheet_name: "*".into(),
+                    rows_extracted: 0,
+                    rows_skipped: 0,
+                    checks_passed: 0,
+                    warnings: skip_reasons,
+                });
+            } else if let Some(err) = last_synth_err {
+                return Err(err);
+            }
         }
         if !batches.is_empty() && !auto_extract {
-            let _ = self.cache.put_shard_batches(&shard_key, &batches);
+            let raw_only: Vec<RecordBatch> = batches.iter().map(|(_, b)| b.clone()).collect();
+            let _ = self.cache.put_shard_batches(&shard_key, &raw_only);
         }
         Ok((batches, reports))
     }
@@ -597,6 +699,17 @@ fn infer_cell_type(cell: &RawCell) -> DataType {
         }
         RawCell::Empty => DataType::String,
     }
+}
+
+fn arrow_layout_key(batch: &RecordBatch) -> String {
+    batch
+        .schema()
+        .fields()
+        .iter()
+        .filter(|f| f.name() != "_provenance")
+        .map(|f| format!("{}:{:?}", f.name(), f.data_type()))
+        .collect::<Vec<_>>()
+        .join("|")
 }
 
 fn mode_cache_tag(mode: ExecutionMode) -> &'static str {

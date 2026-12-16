@@ -109,3 +109,47 @@ fn concept_vectors_algebraic_proof_and_auto_infer() {
     assert_eq!(inferred.columns[2].name, "f4");
     assert_eq!(inferred.columns[2].dtype, DataType::Currency);
 }
+
+#[test]
+fn pins_exact_hint_skips_interleaved_totals_and_infers_wide_rows() {
+    let mut rows = vec![
+        vec![RawCell::Str("Payee: Ignore Metadata".into())],
+        vec![
+            RawCell::Str("#".into()),
+            RawCell::Str("Payee".into()),
+            RawCell::Str("Flag".into()),
+            RawCell::Str("Amount".into()),
+        ],
+    ];
+    for i in 1..=35i64 {
+        let amt = if i == 35 { RawCell::Float(1250.75) } else { RawCell::Int(i * 10) };
+        rows.push(vec![RawCell::Int(i), RawCell::Str(format!("Vendor {i}")), RawCell::Int(i % 2), amt]);
+        if i == 10 {
+            rows.push(vec![RawCell::Str("Total".into()), RawCell::Empty, RawCell::Empty, RawCell::Int(550)]);
+        } else if i == 20 {
+            rows.push(vec![RawCell::Str("Total Savings".into()), RawCell::Empty, RawCell::Empty, RawCell::Int(1100)]);
+        }
+    }
+    let sheet = RawSheet {
+        source_uri: "interleaved.xlsx".into(),
+        content_hash: "int1".into(),
+        sheet_name: "Ledg".into(),
+        rows,
+    };
+
+    let schema = Schema::new(vec![
+        ColumnSpec::required("row_num", DataType::Int).with_hint("#"),
+        ColumnSpec::required("payee", DataType::String).with_hint("Payee"),
+        ColumnSpec::required("amount", DataType::Float),
+    ]);
+    let plan = StructuralSynthesizer.synthesize(&sheet, &schema).unwrap();
+    assert_eq!(plan.columns[0].source, ColumnSource::TableCol(0));
+    assert_eq!(plan.columns[1].source, ColumnSource::TableCol(1));
+    assert!(plan.total_checks.is_empty(), "interleaved totals must not create false footer check");
+
+    let inferred = infer_sheet_schema(&sheet);
+    let flag = inferred.columns.iter().find(|c| c.name == "flag").unwrap();
+    let amount = inferred.columns.iter().find(|c| c.name == "amount").unwrap();
+    assert_eq!(flag.dtype, DataType::Int);
+    assert_eq!(amount.dtype, DataType::Float);
+}

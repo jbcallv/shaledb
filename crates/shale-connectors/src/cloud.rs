@@ -25,6 +25,7 @@ pub struct CloudAuth {
     pub gdrive_token: Option<String>,
     pub dropbox_token: Option<String>,
     pub gcs_token: Option<String>,
+    pub onedrive_token: Option<String>,
     pub s3_auth: Option<S3Auth>,
 }
 
@@ -33,6 +34,8 @@ impl CloudAuth {
         let gdrive_token = env_non_empty("SHALE_GDRIVE_TOKEN");
         let dropbox_token = env_non_empty("SHALE_DROPBOX_TOKEN");
         let gcs_token = env_non_empty("SHALE_GCS_TOKEN");
+        let onedrive_token = env_non_empty("SHALE_ONEDRIVE_TOKEN")
+            .or_else(|| env_non_empty("SHALE_SHAREPOINT_TOKEN"));
         let s3_auth = match (env_non_empty("AWS_ACCESS_KEY_ID"), env_non_empty("AWS_SECRET_ACCESS_KEY")) {
             (Some(access_key), Some(secret_key)) => Some(S3Auth {
                 access_key,
@@ -42,7 +45,7 @@ impl CloudAuth {
             }),
             _ => None,
         };
-        Self { gdrive_token, dropbox_token, gcs_token, s3_auth }
+        Self { gdrive_token, dropbox_token, gcs_token, onedrive_token, s3_auth }
     }
 }
 
@@ -55,6 +58,8 @@ pub fn is_remote_uri(uri: &str) -> bool {
         || uri.starts_with("dropbox://")
         || uri.starts_with("s3://")
         || uri.starts_with("gs://")
+        || uri.starts_with("onedrive://")
+        || uri.starts_with("sharepoint://")
         || uri.starts_with("http://")
         || uri.starts_with("https://")
 }
@@ -81,6 +86,18 @@ pub fn resolve_remote_entries(uri: &str, staging_root: &Path, auth: &CloudAuth) 
             .as_deref()
             .ok_or_else(|| ShaleError::Connector("set SHALE_GCS_TOKEN (or pass gcs_token) to query gs://".into()))?;
         sync_gcs(rest, &dir, token)?;
+    } else if let Some(rest) = uri.strip_prefix("onedrive://") {
+        let token = auth
+            .onedrive_token
+            .as_deref()
+            .ok_or_else(|| ShaleError::Connector("set SHALE_ONEDRIVE_TOKEN (or pass onedrive_token) to query onedrive://".into()))?;
+        sync_onedrive_at("onedrive", rest, &dir, token, "https://graph.microsoft.com/v1.0")?;
+    } else if let Some(rest) = uri.strip_prefix("sharepoint://") {
+        let token = auth
+            .onedrive_token
+            .as_deref()
+            .ok_or_else(|| ShaleError::Connector("set SHALE_SHAREPOINT_TOKEN (or pass onedrive_token) to query sharepoint://".into()))?;
+        sync_onedrive_at("sharepoint", rest, &dir, token, "https://graph.microsoft.com/v1.0")?;
     } else if let Some(rest) = uri.strip_prefix("s3://") {
         let s3 = auth
             .s3_auth
@@ -599,4 +616,128 @@ fn prune_stale_files(root: &Path, seen: &HashSet<PathBuf>) {
 
 fn short_hash(s: &str) -> String {
     blake3::hash(s.as_bytes()).to_hex()[..16].to_string()
+}
+
+pub fn sync_onedrive_at(scheme: &str, target: &str, out_dir: &Path, token: &str, api_base: &str) -> Result<()> {
+    let base = api_base.trim_end_matches('/');
+    let (meta_url, items_base) = graph_drive_endpoints(base, scheme, target)?;
+    let meta = gdrive_get_json(&meta_url, token, &format!("{scheme} metadata"))?;
+
+    if meta.get("file").is_some() {
+        let _ = download_graph_item(&meta, out_dir, token, &items_base)?;
+        return Ok(());
+    }
+    if meta.get("folder").is_none() {
+        return Ok(());
+    }
+
+    let root_id = meta.get("id").and_then(JsonVal::as_str).unwrap_or("root").to_string();
+    let mut seen = HashSet::new();
+    let mut stack = vec![(root_id, out_dir.to_path_buf(), 0usize)];
+    while let Some((item_id, dir, depth)) = stack.pop() {
+        if depth > 8 {
+            continue;
+        }
+        fs::create_dir_all(&dir)?;
+        let mut next_url = Some(format!("{items_base}/{}/children?$top=200", pct_encode(&item_id)));
+        while let Some(url) = next_url {
+            let page = gdrive_get_json(&url, token, &format!("{scheme} list"))?;
+            for item in page.get("value").and_then(JsonVal::as_array).cloned().unwrap_or_default() {
+                if item.get("folder").is_some() {
+                    let sub_id = item.get("id").and_then(JsonVal::as_str).unwrap_or("");
+                    let sub_name = sanitize_filename(item.get("name").and_then(JsonVal::as_str).unwrap_or("sub"));
+                    if !sub_id.is_empty() {
+                        stack.push((sub_id.to_string(), dir.join(sub_name), depth + 1));
+                    }
+                } else if item.get("file").is_some()
+                    && let Some(dest) = download_graph_item(&item, &dir, token, &items_base)?
+                {
+                    record_seen(&mut seen, &dest);
+                }
+            }
+            next_url = page.get("@odata.nextLink").and_then(JsonVal::as_str).map(str::to_string);
+        }
+    }
+    prune_stale_files(out_dir, &seen);
+    Ok(())
+}
+
+fn graph_drive_endpoints(base: &str, scheme: &str, target: &str) -> Result<(String, String)> {
+    let clean = target.trim_matches('/');
+    if clean.split('/').any(|seg| seg == "..") {
+        return Err(ShaleError::Connector(format!("path traversal '..' is not allowed in {scheme}:// URI")));
+    }
+
+    let (drive_prefix, subpath) = if let Some(rest) = clean.strip_prefix("drives/") {
+        let (drive_id, sub) = rest.split_once('/').unwrap_or((rest, ""));
+        if drive_id.is_empty() {
+            return Err(ShaleError::Connector(format!("missing drive id in {scheme}://drives/...")));
+        }
+        (format!("{base}/drives/{}", pct_encode(drive_id)), sub)
+    } else if scheme == "sharepoint" {
+        if let Some(rest) = clean.strip_prefix("sites/") {
+            let (site_id, sub) = rest.split_once('/').unwrap_or((rest, ""));
+            if site_id.is_empty() {
+                return Err(ShaleError::Connector("missing site id in sharepoint://sites/...".into()));
+            }
+            (format!("{base}/sites/{}/drive", pct_encode(site_id)), sub)
+        } else {
+            let (drive_id, sub) = clean.split_once('/').unwrap_or((clean, ""));
+            if drive_id.is_empty() {
+                return Err(ShaleError::Connector("sharepoint:// requires <drive_id>/<path> or sites/<site_id>/<path>".into()));
+            }
+            (format!("{base}/drives/{}", pct_encode(drive_id)), sub)
+        }
+    } else {
+        (format!("{base}/me/drive"), clean)
+    };
+
+    let meta_url = if subpath.is_empty() {
+        format!("{drive_prefix}/root")
+    } else {
+        let enc_path = subpath.split('/').filter(|s| !s.is_empty()).map(pct_encode).collect::<Vec<_>>().join("/");
+        format!("{drive_prefix}/root:/{enc_path}")
+    };
+    Ok((meta_url, format!("{drive_prefix}/items")))
+}
+
+fn download_graph_item(item: &JsonVal, out_dir: &Path, token: &str, items_base: &str) -> Result<Option<PathBuf>> {
+    let Some(id) = item.get("id").and_then(JsonVal::as_str).filter(|s| !s.is_empty()) else {
+        return Ok(None);
+    };
+    let raw_name = item.get("name").and_then(JsonVal::as_str).unwrap_or("file");
+    let mime = item
+        .get("file")
+        .and_then(|f| f.get("mimeType"))
+        .and_then(JsonVal::as_str)
+        .unwrap_or("");
+    let local_name = ensure_ext_for_mime(raw_name, mime);
+    let dest = out_dir.join(format!("{}_{local_name}", sanitize_filename(id)));
+    let tag = item
+        .get("eTag")
+        .or_else(|| item.get("cTag"))
+        .and_then(JsonVal::as_str);
+
+    if dest.exists() && is_etag_fresh(&dest, tag) {
+        return Ok(Some(dest));
+    }
+
+    let pre_auth = item.get("@microsoft.graph.downloadUrl").and_then(JsonVal::as_str);
+    let req = if let Some(dl) = pre_auth {
+        cloud_agent().get(dl)
+    } else {
+        cloud_agent()
+            .get(&format!("{items_base}/{}/content", pct_encode(id)))
+            .header("Authorization", &format!("Bearer {token}"))
+    };
+    let mut resp = req
+        .call()
+        .map_err(|e| ShaleError::Connector(format!("graph download '{raw_name}': {e}")))?;
+    let status = resp.status().as_u16();
+    if status >= 400 {
+        let msg = gdrive_err_msg(&resp.body_mut().read_to_string().unwrap_or_default());
+        return Err(ShaleError::Connector(format!("graph download '{raw_name}': http {status}: {msg}")));
+    }
+    stream_to_file(&mut resp.body_mut().as_reader(), &dest, tag)?;
+    Ok(Some(dest))
 }

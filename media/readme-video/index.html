@@ -1,0 +1,182 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<style>
+@font-face { font-family: 'Inter'; font-weight: 400; src: url(node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2); }
+@font-face { font-family: 'Inter'; font-weight: 500; src: url(node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2); }
+@font-face { font-family: 'Inter'; font-weight: 600; src: url(node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2); }
+@font-face { font-family: 'Inter'; font-weight: 700; src: url(node_modules/@fontsource/inter/files/inter-latin-700-normal.woff2); }
+@font-face { font-family: 'JB'; font-weight: 400; src: url(node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2); }
+@font-face { font-family: 'JB'; font-weight: 500; src: url(node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-500-normal.woff2); }
+@font-face { font-family: 'JB'; font-weight: 700; src: url(node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-700-normal.woff2); }
+:root { --bg: #0B0E14; --card: #141923; --border: #252C38; --amber: #F0A35E; --text: #ECEDEE; --muted: #80868E; --green: #22C55E; --red: #EF4444; }
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html, body { width: 1080px; height: 620px; overflow: hidden; background: var(--bg); }
+body { font-family: 'Inter', sans-serif; color: var(--text); -webkit-font-smoothing: antialiased; }
+.mono { font-family: 'JB', monospace; font-variant-ligatures: none; font-feature-settings: 'liga' 0, 'calt' 0; }
+#app { position: absolute; inset: 0; padding: 18px 24px; display: flex; flex-direction: column; }
+
+/* header */
+#hdr { height: 44px; flex-shrink: 0; display: flex; align-items: center; justify-content: space-between; }
+#logo svg { display: block; height: 32px; width: auto; }
+#hdrR { font: 500 15px 'Inter'; color: var(--muted); }
+#chips { margin-top: 12px; height: 40px; flex-shrink: 0; display: flex; gap: 6px; justify-content: space-between; font-size: 15px; }
+#chips .chip { font-size: 15px; }
+.chip { display: flex; align-items: center; gap: 7px; height: 40px; padding: 0 8px 0 10px; background: var(--card); border: 1px solid var(--border); border-radius: 10px; font-size: 16px; color: var(--text); white-space: nowrap; }
+.chip .xl { width: 18px; height: 18px; border-radius: 4px; background: #1D6F42; display: grid; place-items: center; font: 700 11px 'Inter'; color: #fff; flex: none; }
+.chip .tg { font-size: 13px; color: var(--muted); border: 1px solid var(--border); border-radius: 6px; padding: 2px 5px; }
+.chip.warn .tg { color: var(--amber); border-color: rgba(240,163,94,.45); }
+.chip.bad { border-color: rgba(239,68,68,.6); }
+.chip.bad .tg { color: #FCA5A5; border-color: rgba(239,68,68,.55); background: rgba(239,68,68,.12); }
+
+/* query box: locked height */
+#q { margin-top: 14px; flex-shrink: 0; height: 100px; min-height: 100px; background: #0F131B; border: 1px solid var(--border); border-radius: 12px; padding: 16px 20px; font-size: 19px; line-height: 1.55; color: var(--text); white-space: pre-wrap; word-break: normal; overflow-wrap: anywhere; overflow: hidden; }
+#q .p { color: var(--amber); }
+.kw { color: #F0A35E; } .st { color: #A5D6A7; } .ty { color: #8AB4F8; } .dim { color: var(--muted); }
+.caret { display: inline-block; width: 10px; height: 22px; background: var(--amber); vertical-align: -4px; margin-left: 1px; }
+
+/* results */
+#res { margin-top: 14px; flex-shrink: 0; }
+#tbl { background: var(--card); border: 1px solid var(--border); border-radius: 12px; overflow: hidden; }
+#tbl table { width: 100%; border-collapse: collapse; font-size: 19px; }
+#tbl th { text-align: left; font: 500 15px 'JB'; color: var(--muted); padding: 8px 20px; border-bottom: 1px solid var(--border); background: #11161F; letter-spacing: .02em; }
+#tbl td { padding: 5px 20px; height: 34px; border-bottom: 1px solid #1C222D; white-space: nowrap; }
+#tbl tr:last-child td { border-bottom: 0; }
+#tbl td.n, #tbl th.n { text-align: right; }
+#tbl td.pv { font-size: 16px; color: var(--muted); }
+#tbl td.pv b { color: #C9CDD2; font-weight: 400; }
+#qbar { margin-top: 10px; background: rgba(239,68,68,.10); border: 1px solid rgba(239,68,68,.55); border-radius: 10px; padding: 9px 16px; font-size: 16px; line-height: 1.45; color: #FCA5A5; }
+#qbar b { color: var(--red); font-weight: 700; }
+#pills { margin-top: 12px; display: flex; gap: 10px; }
+.pill { height: 36px; display: flex; align-items: center; gap: 8px; padding: 0 14px; border-radius: 999px; font-size: 16px; border: 1px solid; white-space: nowrap; }
+.pill i { width: 8px; height: 8px; border-radius: 50%; }
+.pill.am { color: var(--amber); border-color: rgba(240,163,94,.45); background: rgba(240,163,94,.08); } .pill.am i { background: var(--amber); }
+.pill.gr { color: #4ADE80; border-color: rgba(34,197,94,.45); background: rgba(34,197,94,.08); } .pill.gr i { background: var(--green); }
+.pill.rd { color: #FCA5A5; border-color: rgba(239,68,68,.5); background: rgba(239,68,68,.09); } .pill.rd i { background: var(--red); }
+#ok { margin-left: auto; font: 500 15px 'Inter'; color: #4ADE80; display: flex; align-items: center; gap: 8px; }
+
+/* beat 3 overlay */
+#ov { position: absolute; inset: 0; background: rgba(11,14,20,.88); }
+#card { position: absolute; left: 60px; right: 60px; top: 106px; bottom: 106px; background: var(--card); border: 1px solid var(--border); border-radius: 18px; padding: 34px 40px; box-shadow: 0 40px 100px rgba(0,0,0,.6); display: flex; flex-direction: column; }
+#card .k { font: 500 14px 'JB'; letter-spacing: .16em; text-transform: uppercase; color: var(--amber); }
+#card h2 { font: 700 34px 'Inter'; letter-spacing: -.025em; margin-top: 10px; }
+#card .cmd { font-size: 16px; color: var(--muted); margin-top: 8px; }
+#stats { display: grid; grid-template-columns: repeat(4, 1fr); gap: 14px; margin-top: 26px; }
+.st4 { background: #0F131B; border: 1px solid var(--border); border-radius: 14px; padding: 18px 20px; }
+.st4 .v { font: 700 40px 'Inter'; letter-spacing: -.03em; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.st4 .v small { font-size: 22px; font-weight: 600; color: var(--muted); margin-left: 4px; }
+.st4 .l { font: 400 16px 'Inter'; color: #A9AEB5; margin-top: 4px; }
+#foot { margin-top: auto; display: flex; align-items: center; justify-content: space-between; }
+#foot .pip { font-size: 20px; color: var(--text); background: #0F131B; border: 1px solid var(--border); border-radius: 10px; padding: 10px 16px; }
+#foot .pip span { color: var(--amber); }
+#foot .go { font: 600 18px 'Inter'; color: var(--amber); }
+</style>
+</head>
+<body>
+<div id="app">
+  <div id="hdr"><div id="logo"></div><div id="hdrR">3 partner files · 3 layouts · 0 parsers</div></div>
+  <div id="chips">
+    <div class="chip" id="c0"><span class="mono">mga_apex_bordereau.xlsx</span><span class="tg mono">[Program]</span></div>
+    <div class="chip" id="c1"><span class="mono">mga_beacon_claims.xlsx</span><span class="tg mono">[Program Line]</span></div>
+    <div class="chip warn" id="c2"><span class="mono">mga_corrupt_upload.xlsx</span><span class="tg mono" id="c2t">[Broken Total]</span></div>
+  </div>
+  <div id="q" class="mono"></div>
+  <div id="res">
+    <div id="tbl"></div>
+    <div id="qbar" class="mono"><b>[quarantine]</b> mga_corrupt_upload.xlsx [LossRun R3C3]: sums to $310,000.00, expected $999,999.00 (delta $689,999.00)</div>
+    <div id="pills">
+      <div class="pill am mono" id="p0"><i></i>27 ms cold</div>
+      <div class="pill am mono" id="p1"><i></i>4 ms warm</div>
+      <div class="pill rd mono" id="p2"><i></i>1 quarantined</div>
+      <div class="pill gr mono" id="p3"><i></i>$0.00 LLM</div>
+      <div id="ok"><svg width="16" height="16" viewBox="0 0 16 16"><circle cx="8" cy="8" r="8" fill="#22C55E"/><path d="M4.6 8.2l2.2 2.2 4.6-4.8" stroke="#0B0E14" stroke-width="2" fill="none"/></svg>2 files verified to the cent</div>
+    </div>
+  </div>
+</div>
+<div id="ov">
+  <div id="card">
+    <div class="k">Reproducible benchmark</div>
+    <h2>1,000 messy .xlsx workbooks · 5 templates</h2>
+    <div class="cmd mono">BENCH_FILES=1000 python3 benchmarks/run_benchmark.py</div>
+    <div id="stats">
+      <div class="st4"><div class="v" id="v0"></div><div class="l">cold, all 1,000 files</div></div>
+      <div class="st4"><div class="v" id="v1"></div><div class="l">warm median</div></div>
+      <div class="st4"><div class="v" id="v2"></div><div class="l">corrupted files caught</div></div>
+      <div class="st4"><div class="v" id="v3" style="color:#4ADE80"></div><div class="l">LLM token cost</div></div>
+    </div>
+    <div id="foot"><div class="pip mono"><span>$</span> pip install shaledb</div><div class="go">Click for the full 2-min walkthrough →</div></div>
+  </div>
+</div>
+<script>
+const $ = (s) => document.querySelector(s);
+const clamp = (x, a = 0, b = 1) => Math.min(b, Math.max(a, x));
+const seg = (t, a, b) => clamp((t - a) / (b - a));
+const eout = (x) => 1 - Math.pow(1 - x, 4);
+const eio = (x) => x < .5 ? 4 * x * x * x : 1 - Math.pow(-2 * x + 2, 3) / 2;
+const esc = (s) => s.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;');
+window.DUR = 14;
+
+// real output of the query below (see README.md in this folder)
+const ROWS = [
+  ['Commercial Auto', 1250000, 712500, 'mga_apex_bordereau.xlsx', '#Q4_Bordereau:R5'],
+  ['Cyber Liability', 840000, 294000, 'mga_apex_bordereau.xlsx', '#Q4_Bordereau:R6'],
+  ['General Liability', 960000, 528000, 'mga_apex_bordereau.xlsx', '#Q4_Bordereau:R7'],
+  ['Commercial Auto', 620000, 496000, 'mga_beacon_claims.xlsx', '#LossRun:R3'],
+  ['Inland Marine', 410000, 143500, 'mga_beacon_claims.xlsx', '#LossRun:R4'],
+];
+const usd = (v) => '$' + v.toLocaleString('en-US');
+$('#tbl').innerHTML = `<table class="mono"><tr><th>program</th><th class="n">written_premium</th><th class="n">incurred_losses</th><th>_provenance</th></tr>` +
+  ROWS.map(r => `<tr><td>${r[0]}</td><td class="n">${usd(r[1])}</td><td class="n">${usd(r[2])}</td><td class="pv"><b>${r[3]}</b>${r[4]}</td></tr>`).join('') + '</table>';
+
+const CMD = `shale query 'FROM source("./insurance") MODE QUARANTINE EXTRACT { program: STRING, written_premium: CURRENCY, incurred_losses: CURRENCY } WITH PROVENANCE'`;
+function hl(s) {
+  let h = esc(s);
+  h = h.replace(/"([^"]*)"?/g, (m) => '\u0001' + m + '\u0002');
+  h = h.replace(/\b(FROM|MODE|QUARANTINE|EXTRACT|WITH|PROVENANCE|source)\b/g, '<span class="kw">$1</span>');
+  h = h.replace(/\b(STRING|CURRENCY)\b/g, '<span class="ty">$1</span>');
+  h = h.replace(/^shale query/, '<span class="dim">shale query</span>');
+  return h.replace(/\u0001/g, '<span class="st">').replace(/\u0002/g, '</span>');
+}
+function op(el, o, ty = 0, sc = 1) { el.style.opacity = o; el.style.transform = `translateY(${ty}px) scale(${sc})`; el.style.visibility = o <= .001 ? 'hidden' : 'visible'; }
+
+const T0 = .55, T1 = 3.55; // typing window; pause to 3.9, result at 4.0
+window.render = function (t) {
+  // chips
+  for (let i = 0; i < 3; i++) { const p = eout(seg(t, .05 + i * .12, .45 + i * .12)); op($('#c' + i), p, (1 - p) * 8); }
+  const bad = t >= 4.45;
+  $('#c2').classList.toggle('bad', bad); $('#c2').classList.toggle('warn', !bad);
+  $('#c2t').textContent = bad ? '[Quarantined]' : '[Broken Total]';
+
+  // typing
+  const n = Math.floor(CMD.length * clamp((t - T0) / (T1 - T0)));
+  const typing = t < T1;
+  const blinkOn = typing || t >= 4.0 || (t < 3.72);           // one blink during the pause = Enter
+  $('#q').innerHTML = `<span class="p">$ </span>${hl(CMD.slice(0, n))}${blinkOn ? '<span class="caret"></span>' : '<span class="caret" style="opacity:0"></span>'}`;
+
+  // result snaps in at once
+  const r = eout(seg(t, 4.0, 4.22));
+  op($('#tbl'), r, (1 - r) * 6);
+  const qb = eout(seg(t, 4.3, 4.52));
+  op($('#qbar'), qb, (1 - qb) * 6);
+  for (let i = 0; i < 4; i++) { const p = eout(seg(t, 4.85 + i * .13, 5.1 + i * .13)); op($('#p' + i), p, 0, .9 + .1 * p); }
+  const ok = eout(seg(t, 5.5, 5.8)); op($('#ok'), ok);
+
+  // beat 3: overlay sweep
+  const o = eio(seg(t, 10.0, 10.45));
+  $('#ov').style.visibility = o <= .001 ? 'hidden' : 'visible';
+  $('#ov').style.opacity = o;
+  const c = eout(seg(t, 10.05, 10.6));
+  $('#card').style.transform = `translateX(${(1 - c) * 60}px)`;
+  $('#card').style.opacity = c;
+  const cnt = eout(seg(t, 10.45, 11.35));
+  $('#v0').innerHTML = (258.5 * cnt).toFixed(1) + '<small>ms</small>';
+  $('#v1').innerHTML = (42.0 * cnt).toFixed(1) + '<small>ms</small>';
+  $('#v2').innerHTML = Math.round(10 * cnt) + '<small>/ 10</small>';
+  $('#v3').innerHTML = '$0.00';
+  for (let i = 0; i < 4; i++) { const p = eout(seg(t, 10.4 + i * .1, 10.8 + i * .1)); op(document.querySelectorAll('.st4')[i], p, (1 - p) * 10); }
+  const f = eout(seg(t, 11.3, 11.7)); op($('#foot'), f, (1 - f) * 8);
+};
+</script>
+</body>
+</html>

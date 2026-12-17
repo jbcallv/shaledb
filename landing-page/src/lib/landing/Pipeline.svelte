@@ -25,9 +25,9 @@
     ['Stark Metals', 'Mar 28', '$7,276.50']
   ];
   const outs = [
-    { x: 820, w: 80, label: 'Postgres' },
-    { x: 910, w: 74, label: 'Excel' },
-    { x: 994, w: 90, label: 'Dashboards' },
+    { x: 820, w: 72, label: 'Postgres' },
+    { x: 898, w: 96, label: 'CSV / Parquet' },
+    { x: 1000, w: 88, label: 'Dashboards' },
     { x: 1094, w: 76, label: 'AI agents', hot: true }
   ];
   const y = (i: number) => 50 + i * 52;
@@ -103,29 +103,35 @@
 
   <div class="mob">
     <div class="mstep">
-      <p class="mlabel"><span>1</span> Your files</p>
+      <p class="mlabel"><span>1</span> Your messy sources</p>
       <ul class="mfiles">
-        {#each files.slice(0, 6) as f}
-          <li><i style="background:{f.color}">{f.tag}</i>{f.name}</li>
+        {#each files as f}
+          <li><i style="background:{f.color}">{f.tag}</i><span>{f.name}</span></li>
         {/each}
       </ul>
     </div>
-    <div class="arrow" aria-hidden="true"></div>
+    <div class="arrow" aria-hidden="true"><b></b></div>
     <div class="mstep hot">
-      <p class="mlabel"><span>2</span> Shale checks</p>
+      <p class="mlabel"><span>2</span> Shale learns &amp; checks math</p>
       <ul class="mchecks">
-        {#each stages as st, i}<li style="animation-delay:{i * 0.12}s">{st[0]}</li>{/each}
+        {#each stages as st, i}<li style="animation-delay:{i * 0.12}s">{st[0]} <small>{st[1]}</small></li>{/each}
       </ul>
     </div>
-    <div class="arrow" aria-hidden="true"></div>
+    <div class="arrow" aria-hidden="true"><b></b></div>
     <div class="mstep">
-      <p class="mlabel"><span>3</span> Verified output</p>
+      <div class="mhead">
+        <p class="mlabel"><span>3</span> Verified output</p>
+        <span class="mchip">✓ Checked</span>
+      </div>
       <table>
         <tbody>
           {#each rows as r}<tr><td>{r[0]}</td><td>{r[2]}</td></tr>{/each}
         </tbody>
         <tfoot><tr><td class="ok">Total ✓</td><td><b>$48,215.50</b></td></tr></tfoot>
       </table>
+      <div class="mouts">
+        {#each outs as o}<span class:hot={o.hot}>{o.label}</span>{/each}
+      </div>
     </div>
   </div>
 </div>
@@ -150,23 +156,34 @@
     .desk { display: none; }
     .mob { display: flex; flex-direction: column; }
   }
-  .mstep { border: 1px solid #24282f; background: #111317; border-radius: 14px; padding: 16px; }
-  .mstep.hot { border-color: rgba(240, 163, 94, 0.5); }
-  .mlabel { margin: 0 0 12px; font-size: 14px; font-weight: 600; color: #ecedee; display: flex; align-items: center; gap: 8px; }
-  .mlabel span { width: 22px; height: 22px; border-radius: 50%; background: rgba(240, 163, 94, 0.15); color: #f0a35e; font-size: 12px; display: inline-flex; align-items: center; justify-content: center; }
-  .mfiles, .mchecks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
-  .mfiles li { display: flex; align-items: center; gap: 10px; font-size: 14px; color: #d5d8dc; }
-  .mfiles i { font-style: normal; font-size: 9px; font-weight: 700; color: #fff; width: 26px; height: 22px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
-  .mchecks li { font-size: 14px; color: #d5d8dc; padding-left: 22px; position: relative; opacity: 0; animation: rowin 0.4s ease-out forwards; }
+  .mstep { border: 1px solid #24282f; background: #111317; border-radius: 14px; padding: 15px; }
+  .mstep.hot { border-color: rgba(240, 163, 94, 0.5); background: linear-gradient(180deg, rgba(240, 163, 94, 0.08), #111317 65%); }
+  .mhead { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+  .mhead .mlabel { margin: 0; }
+  .mchip { font-size: 11px; font-weight: 600; color: #7fd1a0; background: rgba(127, 209, 160, 0.12); padding: 3px 9px; border-radius: 999px; white-space: nowrap; }
+  .mlabel { margin: 0 0 11px; font-size: 13px; font-weight: 600; color: #ecedee; display: flex; align-items: center; gap: 8px; }
+  .mlabel span { width: 21px; height: 21px; border-radius: 50%; background: rgba(240, 163, 94, 0.15); color: #f0a35e; font-size: 11px; display: inline-flex; align-items: center; justify-content: center; }
+  .mfiles { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 7px; }
+  .mfiles li { display: flex; align-items: center; gap: 8px; min-width: 0; font-size: 12px; color: #d5d8dc; background: #0b0d10; border: 1px solid #1d2128; border-radius: 8px; padding: 6px 8px; }
+  .mfiles li span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .mfiles i { font-style: normal; font-size: 8px; font-weight: 700; color: #fff; width: 24px; height: 20px; border-radius: 4px; display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; }
+  .mchecks { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 8px; }
+  .mchecks li { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; color: #d5d8dc; padding-left: 20px; position: relative; opacity: 0; animation: rowin 0.4s ease-out forwards; }
+  .mchecks li small { color: #80868e; font-size: 11px; font-family: 'JetBrains Mono', monospace; white-space: nowrap; }
   .mchecks li::before { content: '✓'; position: absolute; left: 0; color: #7fd1a0; }
-  .arrow { width: 2px; height: 22px; margin: 0 auto; background: linear-gradient(#24282f, #f0a35e); }
-  .mstep table { width: 100%; border-collapse: collapse; font-size: 14px; }
+  .arrow { position: relative; width: 2px; height: 24px; margin: 0 auto; background: linear-gradient(#24282f, rgba(240, 163, 94, 0.45)); overflow: hidden; }
+  .arrow b { position: absolute; left: -1px; top: -8px; width: 4px; height: 10px; border-radius: 4px; background: #f0a35e; animation: drop 1.6s linear infinite; }
+  @keyframes drop { from { transform: translateY(0); opacity: 0; } 30% { opacity: 1; } to { transform: translateY(32px); opacity: 0; } }
+  .mstep table { width: 100%; border-collapse: collapse; font-size: 13px; }
   .mstep td { padding: 6px 0; color: #d5d8dc; border-bottom: 1px solid #1e2127; }
-  .mstep td:last-child { text-align: right; font-family: 'JetBrains Mono', monospace; font-size: 13px; }
-  .mstep tfoot td { border-bottom: 0; padding-top: 10px; }
+  .mstep td:last-child { text-align: right; font-family: 'JetBrains Mono', monospace; font-size: 12px; }
+  .mstep tfoot td { border-bottom: 0; padding-top: 9px; }
   .mstep .ok { color: #7fd1a0; }
+  .mouts { display: flex; flex-wrap: wrap; gap: 6px; margin-top: 12px; padding-top: 10px; border-top: 1px solid #1e2127; }
+  .mouts span { font-size: 11px; color: #b4b9bf; background: #0b0d10; border: 1px solid #24282f; border-radius: 999px; padding: 3px 10px; }
+  .mouts span.hot { color: #f0a35e; border-color: rgba(240, 163, 94, 0.45); background: rgba(240, 163, 94, 0.1); }
   @media (prefers-reduced-motion: reduce) {
-    .flow, .stage, .row, .pulse, .mchecks li { animation: none; }
+    .flow, .stage, .row, .pulse, .mchecks li, .arrow b { animation: none; }
     .row, .mchecks li { opacity: 1; }
   }
 </style>

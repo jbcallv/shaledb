@@ -10,25 +10,38 @@
   const DASHBOARD = 'https://dashboard.shaledb.com';
   const START = 'https://docs.shaledb.com/docs/installation';
 
-  type Mode = 'strict' | 'explore' | 'quarantine';
+  type Mode = 'strict' | 'semantic' | 'quarantine';
   let mode = $state<Mode>('strict');
   let copied = $state(false);
+  type InstallKind = 'pip' | 'docker' | 'source';
+  let installKind = $state<InstallKind>('pip');
+  let demoVideo = $state<HTMLVideoElement | null>(null);
+  let videoPlaying = $state(false);
 
   const modes: { id: Mode; label: string; text: string; file: string; badges: string[] }[] = [
     { id: 'strict', label: 'Strict', file: 'vendor_invoices.shql', badges: ['totals match', 'types verified', '_provenance tracked'],
       text: 'Stops on anything that doesn’t add up. Use it when the numbers go into your books.' },
-    { id: 'explore', label: 'Explore', file: 'discover_lake.shql', badges: ['schema auto-inferred', 'skips mismatches', '$0 LLM cost'],
+    { id: 'semantic', label: 'Semantic', file: 'discover_lake.shql', badges: ['schema auto-inferred', 'skips mismatches', '$0 LLM cost'],
       text: 'Skims thousands of files you’ve never opened and skips the ones that don’t fit. No LLM calls, so it costs $0 to run.' },
     { id: 'quarantine', label: 'Quarantine', file: 'receipts_quarantine.shql', badges: ['strict per file', 'bad files isolated', 'run continues'],
       text: 'Sets bad files aside and keeps going, so one broken PDF never stops the run.' }
   ];
   const current = $derived(modes.find((m) => m.id === mode)!);
 
-  const install = 'cargo build --release --bin shale';
+  const installs: { id: InstallKind; label: string; cmd: string }[] = [
+    { id: 'pip', label: 'pip', cmd: 'pip install shaledb' },
+    { id: 'docker', label: 'Docker', cmd: 'docker pull ghcr.io/jbcallv/shaledb' },
+    { id: 'source', label: 'Source', cmd: 'cargo build --release --bin shale' }
+  ];
+  const installCmd = $derived(installs.find((x) => x.id === installKind)!.cmd);
+
   async function copy() {
-    try { await navigator.clipboard.writeText(install); } catch {}
+    try { await navigator.clipboard.writeText(installCmd); } catch {}
     copied = true;
     setTimeout(() => (copied = false), 1600);
+  }
+  function playDemo() {
+    demoVideo?.play().catch(() => {});
   }
 </script>
 
@@ -100,7 +113,7 @@
     <section class="formats wrap">
       <p class="eyebrow muted">Works with what you already have</p>
       <ul class="chips">
-        <li>Excel &amp; Google Sheets exports</li><li>PDF invoices &amp; statements</li><li>Word &amp; PowerPoint</li><li>CSV &amp; JSON</li><li>Scanned receipts &amp; photos</li><li>PostgreSQL</li><li>Google Drive &amp; Dropbox</li><li>Amazon S3 &amp; GCS</li>
+        <li>Excel &amp; Google Sheets exports</li><li>PDF invoices &amp; statements</li><li>Word &amp; PowerPoint</li><li>CSV &amp; JSON</li><li>Scanned receipts &amp; photos</li><li>PostgreSQL</li><li>Google Drive &amp; Dropbox</li><li>Amazon S3 &amp; GCS</li><li>OneDrive &amp; SharePoint (CLI / Enterprise)</li>
       </ul>
     </section>
 
@@ -144,7 +157,7 @@
       <ol class="steps">
         <li class="card"><span class="num">01</span><h3>Connect your files</h3><p>A folder, Google Drive, Dropbox, a web link or a Postgres database. Nothing gets moved or copied first.</p></li>
         <li class="card hot"><span class="num">02</span><h3>Shale learns and checks</h3><p>It figures out each layout, pulls out the fields you ask for and refuses anything whose totals don’t match.</p></li>
-        <li class="card"><span class="num">03</span><h3>Ask and ship</h3><p>Get answers right away, or sync clean data into Postgres, Excel, your dashboards or your AI agents.</p></li>
+        <li class="card"><span class="num">03</span><h3>Ask and ship</h3><p>Get answers right away, or sync clean data into Postgres, CSV, Parquet, your dashboards or your AI agents.</p></li>
       </ol>
     </section>
 
@@ -156,9 +169,26 @@
         <p class="sub">Three loss runs in three layouts, one query, the bad file set aside, and every number traced to the cell it came from.</p>
       </div>
       <div class="vid">
-        <video controls preload="none" playsinline poster="/media/exec_walkthrough_poster.jpg" width="1920" height="1080">
+        <video
+          bind:this={demoVideo}
+          controls
+          preload="metadata"
+          playsinline
+          poster="/media/exec_walkthrough_poster.jpg"
+          width="1920"
+          height="1080"
+          onplay={() => (videoPlaying = true)}
+          onpause={() => (videoPlaying = false)}
+          onended={() => (videoPlaying = false)}
+        >
           <source src="/media/exec_walkthrough_1080p.mp4" type="video/mp4" />
         </video>
+        {#if !videoPlaying}
+          <button type="button" class="vid-play" aria-label="Play walkthrough video" onclick={playDemo}>
+            <span class="play-ring"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg></span>
+            <span>Watch walkthrough (1:48)</span>
+          </button>
+        {/if}
       </div>
     </section>
 
@@ -209,7 +239,14 @@
           {/each}
         </div>
         <p class="mode-text">{current.text}</p>
-        <button type="button" class="install" onclick={copy}><span class="dim">$</span> {install} <b>{copied ? 'Copied' : 'Copy'}</b></button>
+        <div class="install-wrap">
+          <div class="itabs" role="tablist" aria-label="Install method">
+            {#each installs as item}
+              <button type="button" role="tab" aria-selected={installKind === item.id} class:on={installKind === item.id} onclick={() => { installKind = item.id; copied = false; }}>{item.label}</button>
+            {/each}
+          </div>
+          <button type="button" class="install" onclick={copy}><span class="dim">$</span> <code>{installCmd}</code> <b>{copied ? 'Copied' : 'Copy'}</b></button>
+        </div>
       </div>
       <div class="code">
         <div class="code-bar"><i></i><i></i><i></i><span>{current.file}</span></div>
@@ -226,7 +263,7 @@
               table = <span class="s">"invoices"</span>,
               mode = <span class="s">"sync"</span>)
 <span class="k">VALUES</span> (vendor, date, amount, _provenance)</pre>
-        {:else if mode === 'explore'}
+        {:else if mode === 'semantic'}
 <pre><span class="k">FROM</span> source(<span class="s">"./archive"</span>)
 <span class="k">MODE</span> SEMANTIC
 <span class="k">WHERE</span> SEMANTIC(<span class="s">"quarterly budget"</span>)
@@ -286,7 +323,7 @@
           <ul>
             <li>Deploy in your cloud or on-prem</li>
             <li>Single sign-on and audit logs</li>
-            <li>Custom connectors and onboarding</li>
+            <li>OneDrive, SharePoint &amp; custom connectors</li>
             <li>Dedicated support and SLA</li>
           </ul>
           <a href={BOOK} target="_blank" rel="noopener noreferrer" class="btn btn-ghost">Book a call</a>
@@ -342,7 +379,7 @@
   .btn-ghost { background: transparent; border: 1px solid #2a2e35; color: #ecedee !important; }
   .btn-ghost:hover { background: #111317; border-color: #3a3f47; }
 
-  .hero { position: relative; padding: 40px 0 40px; }
+  .hero { position: relative; padding: 40px 0 40px; background: radial-gradient(ellipse 80% 55% at 50% -10%, rgba(240, 163, 94, 0.11), rgba(240, 163, 94, 0.03) 48%, transparent 74%); }
   .strata { position: absolute; inset: 0; width: 100%; height: 100%; opacity: 0.6; pointer-events: none; }
   .hero-in { position: relative; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 20px; }
   .pill { display: inline-flex; align-items: center; gap: 10px; border: 1px solid #2a2e35; background: #111317; border-radius: 999px; padding: 6px 14px 6px 6px; font-size: 13px; color: #b4b9bf; }
@@ -368,8 +405,13 @@
   .sub { font-size: 18px; color: #a3a9b0; }
 
   .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
-  .vid { border: 1px solid #1e2127; border-radius: 18px; overflow: hidden; background: #0b0e14; box-shadow: 0 40px 120px rgba(0,0,0,.45); }
+  .vid { position: relative; border: 1px solid #1e2127; border-radius: 18px; overflow: hidden; background: #0b0e14; box-shadow: 0 40px 120px rgba(0,0,0,.45); }
   .vid video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #0b0e14; }
+  .vid-play { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(10, 11, 13, 0.34); border: 0; color: #ecedee; font: 600 14px Inter, sans-serif; cursor: pointer; transition: background 0.18s; }
+  .vid-play:hover { background: rgba(10, 11, 13, 0.22); }
+  .play-ring { width: 68px; height: 68px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(240, 163, 94, 0.92); color: #1a1206; box-shadow: 0 12px 36px rgba(240, 163, 94, 0.35); transition: transform 0.18s; }
+  .vid-play:hover .play-ring { transform: scale(1.06); }
+  .play-ring svg { width: 26px; height: 26px; fill: currentColor; margin-left: 3px; }
   .card { background: #0e1013; border: 1px solid #1e2127; border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 12px; transition: border-color 0.2s; }
   .card:hover { border-color: #2e333b; }
   .card h3 { font-size: 20px; letter-spacing: -0.02em; }
@@ -403,8 +445,13 @@
   .tabs button { border: 0; cursor: pointer; border-radius: 8px; padding: 0 16px; min-height: 44px; font: 500 14px Inter, sans-serif; background: transparent; color: #b4b9bf; }
   .tabs button.on { background: #f0a35e; color: #1a1206; }
   .mode-text { color: #c5c9ce; font-size: 15px; padding: 16px 18px; background: #0e1013; border: 1px solid #1e2127; border-radius: 12px; min-height: 78px; box-sizing: border-box; }
+  .install-wrap { display: flex; flex-direction: column; gap: 8px; align-self: flex-start; max-width: 100%; }
+  .itabs { display: inline-flex; gap: 4px; align-self: flex-start; background: #0e1013; border: 1px solid #1e2127; border-radius: 9px; padding: 3px; }
+  .itabs button { border: 0; cursor: pointer; border-radius: 6px; padding: 5px 11px; font: 500 12px Inter, sans-serif; background: transparent; color: #80868e; }
+  .itabs button.on { background: #1a1d22; color: #ecedee; }
   .install { align-self: flex-start; display: inline-flex; align-items: center; gap: 12px; max-width: 100%; min-height: 48px; padding: 0 18px; background: #111317; color: #ecedee; border: 1px solid #2a2e35; border-radius: 10px; font: 13px 'JetBrains Mono', monospace; cursor: pointer; }
-  .install b { color: #f0a35e; font: 600 12px Inter, sans-serif; }
+  .install code { font: inherit; overflow-x: auto; white-space: nowrap; }
+  .install b { color: #f0a35e; font: 600 12px Inter, sans-serif; flex-shrink: 0; }
   .code { flex: 1.3 1 520px; min-width: 0; background: #0e1013; border: 1px solid #1e2127; border-radius: 18px; overflow: hidden; }
   .code-bar { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid #1e2127; }
   .code-bar i { width: 10px; height: 10px; border-radius: 50%; background: #2a2e35; }
@@ -428,7 +475,7 @@
   .plan .btn { justify-content: center; }
   .badge { position: absolute; top: 28px; right: 28px; font-size: 12px; font-weight: 600; color: #f0a35e; background: rgba(240, 163, 94, 0.12); padding: 4px 10px; border-radius: 999px; }
 
-  .final { position: relative; overflow: hidden; border: 1px solid #1e2127; border-radius: 24px; background: #0e1013; padding: clamp(48px, 8vw, 104px) 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 24px; }
+  .final { position: relative; overflow: hidden; border: 1px solid #1e2127; border-radius: 24px; background: radial-gradient(ellipse 70% 60% at 50% 100%, rgba(240, 163, 94, 0.08), transparent 72%), #0e1013; padding: clamp(48px, 8vw, 104px) 24px; text-align: center; display: flex; flex-direction: column; align-items: center; gap: 24px; }
   .final > :global(*) { position: relative; }
   .final .strata { position: absolute; }
   .final h2 { font-size: clamp(36px, 5vw, 64px); }

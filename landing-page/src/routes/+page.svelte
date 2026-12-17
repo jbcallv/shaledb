@@ -72,7 +72,7 @@
     startTimer() {
       if (this.timer) clearInterval(this.timer);
       if (this.reduce) return;
-      this.timer = setInterval(() => this.setState({ feat: (this.state.feat + 1) % 4 }), 7000);
+      this.timer = setInterval(() => { if (!this.state.narrow) this.setState({ feat: (this.state.feat + 1) % 4 }); }, 7000);
     }
   
     // ---------- canvas helpers ----------
@@ -109,13 +109,13 @@
     heroLayout(tall) {
       const rnd = this.rng(tall ? 29 : 11);
       const L = tall
-        ? { W: 400, H: 640, N: { x: 200, y: 236 }, X0: 40, TW: 320, top: 318, rowY: (i) => 392 + i * 38, trayY: 584, core: 0.8 }
+        ? { W: 400, H: 680, N: { x: 200, y: 290 }, X0: 40, TW: 320, top: 362, rowY: (i) => 436 + i * 38, trayY: 628, core: 0.8 }
         : { W: 1200, H: 560, N: { x: 560, y: 300 }, X0: 860, TW: 310, top: 136, rowY: (i) => 214 + i * 46, trayY: 476, core: 1.2 };
       const N = L.N, X0 = L.X0;
       const sources = [];
       while (sources.length < (tall ? 26 : 34)) {
         let x, y;
-        if (tall) { x = 24 + rnd() * 352; y = 24 + rnd() * 110; }
+        if (tall) { x = 24 + rnd() * 352; y = 86 + rnd() * 100; }
         else {
           x = 30 + rnd() * 380; y = 50 + rnd() * 460;
           const dx = (x - 200) / 210, dy = (y - 290) / 250;
@@ -124,7 +124,8 @@
         sources.push({ x, y, ph: rnd() * 6.28 });
       }
       if (!tall) sources.push({ x: 170, y: 132, ph: 0, chip: 'a' });
-      sources.push(tall ? { x: 340, y: 120, ph: 0, red: true } : { x: 300, y: 470, ph: 0, red: true, chip: 'r' });
+      if (tall) sources.push({ x: 104, y: 84, ph: 0, chip: 'a' });
+      sources.push(tall ? { x: 300, y: 84, ph: 0, red: true, chip: 'r' } : { x: 300, y: 470, ph: 0, red: true, chip: 'r' });
       const curveFrom = (s) => tall
         ? [{ x: s.x, y: s.y }, { x: s.x, y: s.y + (N.y - s.y) * 0.6 }, { x: N.x + (s.x - N.x) * 0.15, y: N.y - 70 }, N]
         : [{ x: s.x, y: s.y }, { x: s.x + (N.x - s.x) * 0.55, y: s.y }, { x: N.x - 110, y: N.y + (s.y - N.y) * 0.12 }, N];
@@ -269,6 +270,20 @@
       ctx.fillStyle = '#F0A35E'; ctx.fillText('READ · CHECK · TRACE', N.x + 1, ly);
       try { ctx.letterSpacing = '0px'; } catch (e) {}
   
+      if (tall) {
+        const chipT = (x, a, b, red) => {
+          ctx.font = "400 11px 'IBM Plex Mono', monospace";
+          const cw = 172;
+          ctx.fillStyle = red ? '#150D0E' : '#0E1013'; ctx.strokeStyle = red ? '#4A2226' : '#2A2E35'; ctx.lineWidth = 1;
+          this.rr(ctx, x, 12, cw, 44, 8); ctx.fill(); ctx.stroke();
+          ctx.textAlign = 'left'; ctx.fillStyle = '#ECEDEE'; ctx.fillText(a, x + 10, 30);
+          ctx.fillStyle = red ? '#F87171' : '#80868E'; ctx.font = "400 10px 'IBM Plex Mono', monospace"; ctx.fillText(b, x + 10, 46);
+        };
+        ctx.strokeStyle = 'rgba(163,169,176,.35)'; ctx.lineWidth = 1; ctx.setLineDash([2, 3]);
+        ctx.beginPath(); ctx.moveTo(104, 56); ctx.lineTo(104, 81); ctx.moveTo(300, 56); ctx.lineTo(300, 81); ctx.stroke(); ctx.setLineDash([]);
+        chipT(18, 'apex_bordereau.xlsx', 'header on row 4', false);
+        chipT(210, 'corrupt_upload.xlsx', 'Σ 310,000 ≠ 999,999', true);
+      }
       if (!tall) {
         const chip = (x, y, a, b, red) => {
           ctx.font = "400 12px 'IBM Plex Mono', monospace";
@@ -454,8 +469,7 @@
           { d: this.routePath([[4, 0], [4, 2], [3, 2], [3, 7]]), cls: 'flowB' },
           { d: this.routePath([[2, 0], [2, 4], [1, 4], [1, 7]]), cls: 'flowC' },
         ],
-        tiles: place([['xlsx', 0, 0], ['pptx', 0, 1], ['csv', 0, 2], ['s3', 0, 3], ['gdrive', 1, 5], ['dbx', 4, 0], ['sp', 4, 1], ['gs', 4, 2],
-          ['json', 3, 2], ['pg', 3, 4], ['pdf', 2, 0], ['docx', 2, 2], ['jpg', 2, 4], ['od', 1, 4], ['into', 1, 7], ['mcp', 3, 7]]),
+        tiles: place([['xlsx', 0, 0], ['s3', 0, 3], ['dbx', 4, 0], ['gs', 4, 2], ['pg', 3, 5], ['pdf', 2, 0], ['jpg', 2, 4], ['into', 1, 7], ['mcp', 3, 7]]),
       };
       const statDefs = [
         ['1,000', 'Workbooks', 'in the public benchmark, five different templates', '#22170C', '#F0A35E', 'rgba(240,163,94,.08)', '#ECEDEE'],
@@ -508,7 +522,7 @@
       ];
       const fi = this.state.feat;
       const feats = FEATS.map(([title, text], i) => ({
-        title, text, on: i === fi, cls: 'feat-item' + (i === fi ? ' feat-on' : ''),
+        title, text, on: i === fi, inline: i === fi && this.state.narrow, cls: 'feat-item' + (i === fi ? ' feat-on' : ''),
         pick: () => { this.setState({ feat: i }); this.startTimer(); },
       }));
       const TEAMS = {
@@ -519,7 +533,7 @@
       };
       const team = this.state.team, t = TEAMS[team];
       const teams = Object.entries(TEAMS).map(([id, v]) => ({
-        label: v.label, who: v.who, on: id === team, cls: 'team-item' + (id === team ? ' team-on' : ''),
+        label: v.label, who: v.who, on: id === team, inline: id === team && this.state.narrow, cls: 'team-item' + (id === team ? ' team-on' : ''),
         titleStyle: 'font-size: 17px; font-weight: 500; color: ' + (id === team ? '#ECEDEE' : '#80868E'),
         pick: () => this.setState({ team: id }),
       }));
@@ -578,6 +592,7 @@
       return {
         ...S, stats,
         heroRef: this.heroRef, globeRef: this.globeRef, statsRef: this.statsRef,
+        wide: !narrow,
         feats, isA: fi === 0, isB: fi === 1, isCw: fi === 2 && !narrow, isCn: fi === 2 && narrow, isD: fi === 3, A, B,
         featTag: FEATS[fi][2], featMeta: FEATS[fi][3],
         teams, cur: { ...t, isFin: team === 'finance', isOps: team === 'ops', isAudW: team === 'audit' && !narrow, isAudN: team === 'audit' && narrow, isAI: team === 'ai' },
@@ -648,8 +663,8 @@
       <div style="position: absolute; left: 0; right: 0; top: 65px; background: #08090B; border-bottom: 1px solid #1E2127; padding: 8px 20px 24px; display: flex; flex-direction: column; animation: fade .2s ease-out both">
         {#each vals.menuLinks as m}<a href={m.href} onclick={vals.closeMenu} style="padding: 14px 0; border-bottom: 1px solid #14171B; color: #ECEDEE; text-decoration: none; font-size: 18px">{m.label}</a>{/each}
         <div style="display: flex; gap: 12px; margin-top: 20px">
-          <a href="https://dashboard.shaledb.com" class="btn btn-s" style="flex: 1; justify-content: center">Sign in</a>
-          <a href="https://dashboard.shaledb.com" class="btn btn-p" style="flex: 1; justify-content: center">Launch Cloud</a>
+          <a href="https://dashboard.shaledb.com" class="btn btn-s" style="flex: 1 1 0; justify-content: center; box-sizing: border-box">Sign in</a>
+          <a href="https://dashboard.shaledb.com" class="btn btn-p" style="flex: 1 1 0; justify-content: center; box-sizing: border-box">Launch Cloud</a>
         </div>
       </div>
     {/if}
@@ -684,9 +699,187 @@
             <span style="font-size: 15.5px; line-height: 1.5; color: #80868E">{f.text}</span>
             <span class="feat-bar">{#if f.on}<span></span>{/if}</span>
           </button>
+          {#if f.inline}
+            <div class="feat-panel inline-panel"><div class="dots" aria-hidden="true"></div>
+
+        <!-- A: reads any layout -->
+        {#if vals.isA}
+          <svg viewBox={vals.A.vb} role="img" aria-label="Two partner workbooks with different layouts map into one table" style="display: block; width: 100%; height: auto; font-family: 'IBM Plex Sans', sans-serif">
+            <!-- doc 1: apex -->
+            <g class="d" style="animation-delay: .05s">
+              <rect x="12" y="12" width="280" height="116" rx="8" fill="#0E1013" stroke="#2A2E35"/>
+              <text x="22" y="32" font-size="11" fill="#A3A9B0" font-family="IBM Plex Mono, monospace">mga_apex_bordereau.xlsx</text>
+              <text x="284" y="32" font-size="9.5" fill="#5C626A" text-anchor="end" font-family="IBM Plex Mono, monospace">Q4_Bordereau</text>
+              <g fill="none" stroke="#1E2127"><path d="M22 44H286M22 62H286M22 80H286M22 98H286M22 116H286M122 62V116M204 62V116"/></g>
+              <g font-size="9" fill="#80868E"><text x="26" y="56.5">APEX MGA HOLDINGS…</text><text x="26" y="74.5">Program</text><text x="126" y="74.5">Written Premium</text><text x="208" y="74.5">Incurred Losses</text></g>
+              <rect x="204" y="80" width="82" height="18" fill="rgba(240,163,94,.16)" stroke="#F0A35E"/>
+              <g font-size="9.5" fill="#ECEDEE"><text x="26" y="92.5">Commercial Auto</text><text x="126" y="92.5" font-family="IBM Plex Mono, monospace">$1,250,000.00</text><text x="208" y="92.5" font-family="IBM Plex Mono, monospace" fill="#F0A35E">$712,500.00</text><text x="26" y="110.5" fill="#80868E">Cyber Liability</text></g>
+              <circle cx="292" cy="89" r="3" fill="#F0A35E"/>
+            </g>
+            <!-- doc 2: beacon -->
+            <g class="d" style="animation-delay: .2s">
+              <rect x="12" y="144" width="280" height="108" rx="8" fill="#0E1013" stroke="#2A2E35"/>
+              <text x="22" y="164" font-size="11" fill="#A3A9B0" font-family="IBM Plex Mono, monospace">mga_beacon_claims.xlsx</text>
+              <text x="284" y="164" font-size="9.5" fill="#5C626A" text-anchor="end" font-family="IBM Plex Mono, monospace">LossRun</text>
+              <g fill="none" stroke="#1E2127"><path d="M22 176H286M22 194H286M22 212H286M22 230H286M22 248H286M42 194V248M130 194V248M204 194V248"/></g>
+              <g font-size="9" fill="#80868E"><text x="46" y="188.5">BEACON UNDERWRITING LOSS RUN</text><text x="46" y="206.5">Program Line</text><text x="134" y="206.5">Gross Premium</text><text x="208" y="206.5">Incurred Loss ($)</text></g>
+              <rect x="204" y="212" width="82" height="18" fill="rgba(240,163,94,.16)" stroke="#F0A35E"/>
+              <g font-size="9.5" fill="#ECEDEE"><text x="46" y="224.5">Commercial Auto</text><text x="134" y="224.5" font-family="IBM Plex Mono, monospace">620000.0</text><text x="208" y="224.5" font-family="IBM Plex Mono, monospace" fill="#F0A35E">496000.0</text><text x="46" y="242.5" fill="#80868E">Inland Marine</text></g>
+              <circle cx="292" cy="221" r="3" fill="#F0A35E"/>
+            </g>
+            <!-- connectors -->
+            <path d={vals.A.p1} pathLength="1" fill="none" stroke="#F0A35E" stroke-width="1.4" class="ln" style="animation-delay: .6s"/>
+            <path d={vals.A.p2} pathLength="1" fill="none" stroke="#F0A35E" stroke-width="1.4" class="ln" style="animation-delay: 1s"/>
+            <!-- unified table -->
+            <g transform={vals.A.tTable}>
+            <text x="372" y="52" font-size="10" fill="#F0A35E" font-family="IBM Plex Mono, monospace" class="d" style="animation-delay: .4s">EXTRACT {'{'} program, premium, losses {'}'}</text>
+            <g class="d" style="animation-delay: .45s">
+              <rect x="372" y="64" width="256" height="126" rx="8" fill="#0E1013" stroke="#2A2E35"/>
+              <g font-size="9" fill="#5C626A" font-family="IBM Plex Mono, monospace" letter-spacing="1"><text x="384" y="81">PROGRAM</text><text x="545" y="81" text-anchor="end">PREMIUM</text><text x="616" y="81" text-anchor="end">LOSSES</text></g>
+              <path d="M372 88H628M372 122H628M372 156H628" stroke="#1E2127"/>
+            </g>
+            <g font-size="10.5" fill="#ECEDEE">
+              <g class="d" style="animation-delay: 1s"><g transform={vals.A.tR1}><text x="384" y="109">Commercial Auto</text><text x="545" y="109" text-anchor="end" font-family="IBM Plex Mono, monospace" fill="#A3A9B0">1,250,000</text><text x="616" y="109" text-anchor="end" font-family="IBM Plex Mono, monospace">712,500</text></g></g>
+              <g class="d" style="animation-delay: 1.45s"><g transform={vals.A.tR2}><text x="384" y="143">Commercial Auto</text><text x="545" y="143" text-anchor="end" font-family="IBM Plex Mono, monospace" fill="#A3A9B0">620,000</text><text x="616" y="143" text-anchor="end" font-family="IBM Plex Mono, monospace">496,000</text></g></g>
+              <g class="d" style="animation-delay: 2s"><text x="384" y="177" fill="#F0A35E">Total</text><text x="545" y="177" text-anchor="end" font-family="IBM Plex Mono, monospace" fill="#F0A35E">1,870,000</text><text x="616" y="177" text-anchor="end" font-family="IBM Plex Mono, monospace" fill="#F0A35E">1,208,500</text></g>
+            </g>
+            </g>
+          </svg>
+        {/if}
+
+        <!-- B: checks every total -->
+        {#if vals.isB}
+          <svg viewBox={vals.B.vb} role="img" aria-label="Rows of one file add up to its grand total and are kept; the other file does not and is held for review" style="display: block; width: 100%; height: auto; font-family: 'IBM Plex Sans', sans-serif">
+            <g transform={vals.B.t1}>
+            <g class="d"><rect x="20" y="20" width="290" height="340" rx="12" fill="#0E1013" stroke="#2A2E35"/><text x="40" y="52" font-size="11.5" fill="#A3A9B0" font-family="IBM Plex Mono, monospace">mga_apex_bordereau.xlsx</text><text x="40" y="72" font-size="10" fill="#5C626A" font-family="IBM Plex Mono, monospace">INCURRED LOSSES</text></g>
+            <g font-size="13" fill="#ECEDEE">
+              <rect x="28" y="84" width="274" height="30" rx="6" fill="rgba(240,163,94,.12)" class="d" style="animation-delay: .5s"/>
+              <rect x="28" y="118" width="274" height="30" rx="6" fill="rgba(240,163,94,.12)" class="d" style="animation-delay: 1.1s"/>
+              <rect x="28" y="152" width="274" height="30" rx="6" fill="rgba(240,163,94,.12)" class="d" style="animation-delay: 1.7s"/>
+              <g class="d" style="animation-delay: .15s"><text x="40" y="104">Commercial Auto</text><text x="290" y="104" text-anchor="end" font-family="IBM Plex Mono, monospace">712,500</text><text x="40" y="138">Cyber Liability</text><text x="290" y="138" text-anchor="end" font-family="IBM Plex Mono, monospace">294,000</text><text x="40" y="172">General Liability</text><text x="290" y="172" text-anchor="end" font-family="IBM Plex Mono, monospace">528,000</text></g>
+              <path d="M40 198H290" stroke="#2A2E35"/>
+              <text x="40" y="226" fill="#80868E" class="d" style="animation-delay: .3s">Sum of rows</text>
+              <g font-family="IBM Plex Mono, monospace" text-anchor="end">
+                <g class="d" style="animation-delay: .5s"><rect x="180" y="210" width="114" height="24" fill="#0E1013"/><text x="290" y="226">712,500</text></g>
+                <g class="d" style="animation-delay: 1.1s"><rect x="180" y="210" width="114" height="24" fill="#0E1013"/><text x="290" y="226">1,006,500</text></g>
+                <g class="d" style="animation-delay: 1.7s"><rect x="180" y="210" width="114" height="24" fill="#0E1013"/><text x="290" y="226" fill="#F0A35E">1,534,500</text></g>
+              </g>
+              <g class="d" style="animation-delay: 2.2s"><text x="40" y="258" fill="#80868E">Grand Total in file</text><text x="290" y="258" text-anchor="end" font-family="IBM Plex Mono, monospace" fill="#F0A35E">1,534,500</text></g>
+              <g class="d" style="animation-delay: 2.7s"><rect x="40" y="290" width="250" height="40" rx="8" fill="rgba(74,222,128,.08)" stroke="rgba(74,222,128,.35)"/><path d="M56 310l5 5 9-10" fill="none" stroke="#4ADE80" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/><text x="82" y="315" fill="#4ADE80" font-weight="500">Adds up. Rows kept.</text></g>
+            </g>
+            </g>
+            <g transform={vals.B.t2}>
+            <g class="d" style="animation-delay: 3s"><rect x="330" y="20" width="290" height="340" rx="12" fill="#0E1013" stroke="#2A2E35"/><text x="350" y="52" font-size="11.5" fill="#A3A9B0" font-family="IBM Plex Mono, monospace">mga_corrupt_upload.xlsx</text><text x="350" y="72" font-size="10" fill="#5C626A" font-family="IBM Plex Mono, monospace">INCURRED LOSSES</text></g>
+            <g font-size="13" fill="#ECEDEE">
+              <rect x="338" y="84" width="274" height="30" rx="6" fill="rgba(240,163,94,.12)" class="d" style="animation-delay: 3.4s"/>
+              <g class="d" style="animation-delay: 3.1s"><text x="350" y="104">Commercial Auto</text><text x="600" y="104" text-anchor="end" font-family="IBM Plex Mono, monospace">310,000</text></g>
+              <path d="M350 198H600" stroke="#2A2E35" class="d" style="animation-delay: 3.1s"/>
+              <g class="d" style="animation-delay: 3.4s"><text x="350" y="226" fill="#80868E">Sum of rows</text><text x="600" y="226" text-anchor="end" font-family="IBM Plex Mono, monospace">310,000</text></g>
+              <g class="d" style="animation-delay: 3.9s"><text x="350" y="258" fill="#80868E">Grand Total in file</text><text x="600" y="258" text-anchor="end" font-family="IBM Plex Mono, monospace" fill="#F87171">999,999</text></g>
+              <g class="d" style="animation-delay: 4.4s"><rect x="350" y="290" width="250" height="40" rx="8" fill="rgba(248,113,113,.08)" stroke="rgba(248,113,113,.4)"/><path d="M366 304l12 12M378 304l-12 12" stroke="#F87171" stroke-width="2" stroke-linecap="round"/><text x="392" y="315" fill="#F87171" font-weight="500">Off by 689,999. Held.</text></g>
+            </g>
+            </g>
+          </svg>
+        {/if}
+
+        <!-- C: traces every number -->
+        {#if vals.isCw}
+          <svg viewBox="0 0 640 400" role="img" aria-label="Clicking 712,500 in a result opens the exact cell C5 on sheet Q4_Bordereau of mga_apex_bordereau.xlsx" style="display: block; width: 100%; height: auto; font-family: 'IBM Plex Sans', sans-serif">
+            <g class="d">
+              <rect x="20" y="20" width="600" height="96" rx="12" fill="#0E1013" stroke="#2A2E35"/>
+              <g font-size="9.5" fill="#5C626A" font-family="IBM Plex Mono, monospace" letter-spacing="1"><text x="40" y="44">PROGRAM</text><text x="250" y="44">PARTNER</text><text x="592" y="44" text-anchor="end">INCURRED LOSSES</text></g>
+              <path d="M20 56H620" stroke="#1E2127"/>
+              <g font-size="13.5" fill="#ECEDEE"><text x="40" y="90">Commercial Auto</text><text x="250" y="90" fill="#A3A9B0">Apex Specialty MGA</text></g>
+            </g>
+            <rect x="488" y="68" width="112" height="32" rx="6" fill="rgba(240,163,94,.14)" stroke="#F0A35E" class="d" style="animation-delay: 1.2s"/>
+            <text x="592" y="90" font-size="13.5" text-anchor="end" fill="#ECEDEE" font-family="IBM Plex Mono, monospace">712,500</text>
+            <g style="animation: cursor 1.2s cubic-bezier(.4,0,.2,1) both"><path d="M0 0 L0 15 L4 11.5 L7 18 L9.5 17 L6.6 10.6 L12 10.6 Z" fill="#ECEDEE" stroke="#08090B" stroke-width="1"/></g>
+            <path d="M600 84 C632 84 632 298 578 298" pathLength="1" fill="none" stroke="#F0A35E" stroke-width="1.4" class="ln" style="animation-delay: 1.5s"/>
+            <g class="d" style="animation-delay: 1.5s">
+              <text x="120" y="156" font-size="11" fill="#A3A9B0" font-family="IBM Plex Mono, monospace">mga_apex_bordereau.xlsx <tspan fill="#5C626A">›</tspan> Q4_Bordereau <tspan fill="#5C626A">›</tspan> <tspan fill="#F0A35E">C5</tspan></text>
+              <rect x="120" y="170" width="458" height="212" fill="#0B0C0F" stroke="#2A2E35"/>
+              <rect x="120" y="170" width="458" height="20" fill="#111317"/>
+              <rect x="120" y="170" width="28" height="212" fill="#111317"/>
+              <g stroke="#1E2127"><path d="M120 190H578M120 214H578M120 238H578M120 262H578M120 286H578M120 310H578M120 334H578M120 358H578M148 170V382M318 170V382M448 170V382"/></g>
+              <g font-size="9.5" fill="#5C626A" font-family="IBM Plex Mono, monospace" text-anchor="middle"><text x="233" y="184">A</text><text x="383" y="184">B</text><text x="513" y="184">C</text><text x="134" y="206">1</text><text x="134" y="230">2</text><text x="134" y="254">3</text><text x="134" y="278">4</text><text x="134" y="302" fill="#F0A35E">5</text><text x="134" y="326">6</text><text x="134" y="350">7</text><text x="134" y="374">8</text></g>
+              <g font-size="10" fill="#A3A9B0">
+                <text x="154" y="206" font-weight="500">APEX MGA HOLDINGS · Q4 BORDEREAU EXPORT</text>
+                <text x="154" y="230">Partner: Apex Specialty MGA</text><text x="454" y="230">Quarter: 2026-Q4</text>
+                <text x="154" y="278" fill="#80868E">Program</text><text x="324" y="278" fill="#80868E">Written Premium</text><text x="454" y="278" fill="#80868E">Incurred Losses</text>
+                <text x="154" y="302" fill="#ECEDEE">Commercial Auto</text><text x="324" y="302" font-family="IBM Plex Mono, monospace">$1,250,000.00</text>
+                <text x="154" y="326">Cyber Liability</text><text x="324" y="326" font-family="IBM Plex Mono, monospace">$840,000.00</text><text x="454" y="326" font-family="IBM Plex Mono, monospace">$294,000.00</text>
+                <text x="154" y="350">General Liability</text><text x="324" y="350" font-family="IBM Plex Mono, monospace">$960,000.00</text><text x="454" y="350" font-family="IBM Plex Mono, monospace">$528,000.00</text>
+                <text x="154" y="374">Grand Total</text><text x="324" y="374" font-family="IBM Plex Mono, monospace">$3,050,000.00</text><text x="454" y="374" font-family="IBM Plex Mono, monospace">$1,534,500.00</text>
+              </g>
+            </g>
+            <rect x="448" y="286" width="130" height="24" fill="rgba(240,163,94,.18)" stroke="#F0A35E" stroke-width="1.5" class="d" style="animation-delay: 2.2s"/>
+            <text x="454" y="302" font-size="10" fill="#F0A35E" font-family="IBM Plex Mono, monospace" class="d" style="animation-delay: 2.2s">$712,500.00</text>
+          </svg>
+        {/if}
+
+        {#if vals.isCn}
+          <svg viewBox="0 0 340 396" role="img" aria-label="Clicking 712,500 opens the exact cell C5 on sheet Q4_Bordereau of mga_apex_bordereau.xlsx" style="display: block; width: 100%; height: auto; font-family: 'IBM Plex Sans', sans-serif">
+            <g class="d">
+              <rect x="10" y="10" width="320" height="82" rx="12" fill="#0E1013" stroke="#2A2E35"/>
+              <g font-size="9" fill="#5C626A" font-family="IBM Plex Mono, monospace" letter-spacing="1"><text x="26" y="32">PROGRAM</text><text x="314" y="32" text-anchor="end">INCURRED LOSSES</text></g>
+              <path d="M10 42H330" stroke="#1E2127"/>
+              <text x="26" y="72" font-size="13.5" fill="#ECEDEE">Commercial Auto</text>
+            </g>
+            <rect x="214" y="52" width="108" height="30" rx="6" fill="rgba(240,163,94,.14)" stroke="#F0A35E" class="d" style="animation-delay: 1.2s"/>
+            <text x="314" y="72" font-size="13.5" text-anchor="end" fill="#ECEDEE" font-family="IBM Plex Mono, monospace">712,500</text>
+            <g style="animation: cursorN 1.2s cubic-bezier(.4,0,.2,1) both"><path d="M0 0 L0 15 L4 11.5 L7 18 L9.5 17 L6.6 10.6 L12 10.6 Z" fill="#ECEDEE" stroke="#08090B" stroke-width="1"/></g>
+            <path d="M322 67 C340 67 340 287 330 287" pathLength="1" fill="none" stroke="#F0A35E" stroke-width="1.4" class="ln" style="animation-delay: 1.5s"/>
+            <g class="d" style="animation-delay: 1.5s">
+              <text x="10" y="136" font-size="10" fill="#A3A9B0" font-family="IBM Plex Mono, monospace">mga_apex_bordereau.xlsx <tspan fill="#5C626A">›</tspan> Q4_Bordereau <tspan fill="#5C626A">›</tspan> <tspan fill="#F0A35E">C5</tspan></text>
+              <rect x="10" y="150" width="320" height="228" fill="#0B0C0F" stroke="#2A2E35"/>
+              <rect x="10" y="150" width="320" height="20" fill="#111317"/>
+              <rect x="10" y="150" width="24" height="228" fill="#111317"/>
+              <rect x="184" y="150" width="14" height="228" fill="#14171B"/>
+              <g stroke="#1E2127"><path d="M10 170H330M10 196H330M10 222H330M10 248H330M10 274H330M10 300H330M10 326H330M10 352H330M34 150V378M184 150V378M198 150V378"/></g>
+              <g font-size="9" fill="#5C626A" font-family="IBM Plex Mono, monospace" text-anchor="middle"><text x="109" y="164">A</text><text x="191" y="164">B</text><text x="264" y="164">C</text><text x="22" y="187">1</text><text x="22" y="213">2</text><text x="22" y="239">3</text><text x="22" y="265">4</text><text x="22" y="291" fill="#F0A35E">5</text><text x="22" y="317">6</text><text x="22" y="343">7</text><text x="22" y="369">8</text></g>
+              <g font-size="9.5" fill="#A3A9B0">
+                <text x="40" y="187" font-weight="500">APEX MGA HOLDINGS · Q4 BORDEREAU EXPORT</text>
+                <text x="40" y="213">Partner: Apex Specialty MGA</text><text x="204" y="213">Quarter: 2026-Q4</text>
+                <text x="40" y="265" fill="#80868E">Program</text><text x="204" y="265" fill="#80868E">Incurred Losses</text>
+                <text x="40" y="291" fill="#ECEDEE">Commercial Auto</text>
+                <text x="40" y="317">Cyber Liability</text><text x="204" y="317" font-family="IBM Plex Mono, monospace">$294,000.00</text>
+                <text x="40" y="343">General Liability</text><text x="204" y="343" font-family="IBM Plex Mono, monospace">$528,000.00</text>
+                <text x="40" y="369">Grand Total</text><text x="204" y="369" font-family="IBM Plex Mono, monospace">$1,534,500.00</text>
+              </g>
+            </g>
+            <rect x="198" y="274" width="132" height="26" fill="rgba(240,163,94,.18)" stroke="#F0A35E" stroke-width="1.5" class="d" style="animation-delay: 2.2s"/>
+            <text x="204" y="291" font-size="9.5" fill="#F0A35E" font-family="IBM Plex Mono, monospace" class="d" style="animation-delay: 2.2s">$712,500.00</text>
+          </svg>
+        {/if}
+
+        <!-- D: answers in milliseconds -->
+        {#if vals.isD}
+          <div style="padding: clamp(20px, 4vw, 36px); display: flex; flex-direction: column; justify-content: center; gap: 36px; min-height: 380px; box-sizing: border-box">
+            <div style="display: flex; flex-wrap: wrap; align-items: flex-end; gap: 16px 28px">
+              <svg viewBox={vals.msPix.vb} style={vals.msPix.style} role="img" aria-label="42 milliseconds">
+                {#each vals.msPix.rects as r}<rect x={r.x} y={r.y} width={r.s} height={r.s} fill={r.f}/>{/each}
+              </svg>
+              <p style="margin: 0 0 6px; font-size: 16px; line-height: 1.5; color: #A3A9B0; max-width: 300px">Every query after the first, across all 1,000 benchmark workbooks.</p>
+            </div>
+            <div style="display: flex; flex-direction: column; gap: 18px">
+              <div>
+                <div style="display: flex; justify-content: space-between; font-size: 14px; color: #A3A9B0"><span>First query reads and indexes every file</span><span class="mono">258.5 ms</span></div>
+                <div style="margin-top: 8px; height: 10px; border-radius: 3px; background: #14171B; overflow: hidden"><div style="height: 100%; width: 100%; background: #3A3F47; animation: bar 1.2s .2s cubic-bezier(.4,0,.2,1) both"></div></div>
+              </div>
+              <div>
+                <div style="display: flex; justify-content: space-between; font-size: 14px; color: #ECEDEE"><span>Every query after</span><span class="mono" style="color: #F0A35E">42.0 ms</span></div>
+                <div style="margin-top: 8px; height: 10px; border-radius: 3px; background: #14171B; overflow: hidden"><div style="height: 100%; width: 16.2%; background: #F0A35E; animation: bar .8s 1s cubic-bezier(.4,0,.2,1) both"></div></div>
+              </div>
+            </div>
+          </div>
+        {/if}
+            </div>
+          {/if}
         {/each}
       </div>
-      <div class="panel feat-panel" style="position: relative; border: 1px solid #1E2127; border-radius: 18px; overflow: hidden; box-sizing: border-box; background: #0B0C0F; background-image: radial-gradient(circle at center, #15181C 1px, transparent 1.3px); background-size: 20px 20px; display: flex; flex-direction: column; justify-content: center; padding: 12px 0">
+{#if vals.wide}
+      <div class="panel feat-panel">
+        <div class="dots" aria-hidden="true"></div>
 
         <!-- A: reads any layout -->
         {#if vals.isA}
@@ -860,6 +1053,7 @@
           </div>
         {/if}
       </div>
+      {/if}
     </div>
   </section>
 
@@ -899,8 +1093,78 @@
       <div role="tablist" aria-label="Teams" class="team-tabs">
         {#each vals.teams as t}
           <button type="button" role="tab" aria-selected={t.on} onclick={t.pick} class={t.cls}><span style={t.titleStyle}>{t.label}</span><span style="font-size: 14px; color: #5C626A">{t.who}</span></button>
+          {#if t.inline}
+            <div class="case-panel inline-panel">
+        <div>
+          <p style="margin: 0; font-size: clamp(22px, 2.4vw, 30px); line-height: 1.25; letter-spacing: -0.02em; font-weight: 500">{vals.cur.q}</p>
+        </div>
+
+        {#if vals.cur.isFin}
+          <div style="display: flex; flex-direction: column; gap: 20px">
+            {#each vals.fin as b}
+              <div class="bar-row">
+                <span class="ga-l" style="font-size: 15px">{b.label}</span>
+                <div class="ga-b" style="position: relative; height: 26px">
+                  <div style={b.prem}></div>
+                  <div style={b.loss}></div>
+                  <span class="mono" style={b.txt}>{b.lossTxt}</span>
+                </div>
+                <span class="mono ga-r" style="font-size: 15px; text-align: right; color: #F0A35E">{b.ratio}</span>
+              </div>
+            {/each}
+            <div style="display: flex; gap: 20px; font-size: 13px; color: #80868E"><span><span style="display: inline-block; width: 10px; height: 10px; background: #F0A35E; margin-right: 8px"></span>Incurred losses</span><span><span style="display: inline-block; width: 10px; height: 10px; background: #2A2E35; margin-right: 8px"></span>Written premium</span></div>
+          </div>
+        {/if}
+
+        {#if vals.cur.isOps}
+          <div style="display: flex; flex-direction: column; gap: 14px">
+            {#each vals.ops as b}
+              <div class="ops-row">
+                <span class="ga-l" style="font-size: 15px">{b.label}</span>
+                <div class="ga-b" style="position: relative; height: 22px; display: flex; align-items: center; gap: 10px; min-width: 0"><div style={b.bar}></div><span class="mono" style="font-size: 11px; color: #5C626A; white-space: nowrap; overflow: hidden; text-overflow: ellipsis">{b.src}</span></div>
+                <span class="mono ga-r" style="font-size: 14px; text-align: right">{b.amt}</span>
+              </div>
+            {/each}
+            <div style="display: flex; flex-wrap: wrap; gap: 6px 16px; padding-top: 14px; border-top: 1px dashed #2A1A1C; font-size: 14px; color: #F87171"><span style="min-width: 164px">draft_freight.xlsx</span><span style="color: #A3A9B0">Held: cell R9:C4 says "see email", not an amount</span></div>
+          </div>
+        {/if}
+
+        {#if vals.cur.isAudW}
+          <svg viewBox="0 0 640 250" role="img" aria-label="1,208,500 is the sum of 712,500 from mga_apex_bordereau.xlsx cell C5 and 496,000 from mga_beacon_claims.xlsx cell D3" style="display: block; width: 100%; height: auto; font-family: 'IBM Plex Sans', sans-serif">
+            <path d="M320 76 C320 124 170 120 170 168" fill="none" stroke="#F0A35E" stroke-width="1.4" pathLength="1" class="ln" style="animation-delay: .3s"/>
+            <path d="M320 76 C320 124 470 120 470 168" fill="none" stroke="#F0A35E" stroke-width="1.4" pathLength="1" class="ln" style="animation-delay: .5s"/>
+            <g class="d"><rect x="210" y="16" width="220" height="60" rx="10" fill="#14171B" stroke="#F0A35E"/><text x="320" y="40" text-anchor="middle" font-size="11" fill="#A3A9B0" font-family="IBM Plex Mono, monospace">COMMERCIAL AUTO · LOSSES</text><text x="320" y="64" text-anchor="middle" font-size="19" fill="#ECEDEE" font-family="IBM Plex Mono, monospace">1,208,500</text></g>
+            <g class="d" style="animation-delay: .9s"><rect x="40" y="168" width="260" height="70" rx="10" fill="#0B0C0F" stroke="#2A2E35"/><text x="58" y="192" font-size="11" fill="#A3A9B0" font-family="IBM Plex Mono, monospace">mga_apex_bordereau.xlsx</text><text x="58" y="212" font-size="11" fill="#5C626A" font-family="IBM Plex Mono, monospace">Q4_Bordereau › C5</text><text x="282" y="224" text-anchor="end" font-size="16" fill="#F0A35E" font-family="IBM Plex Mono, monospace">712,500</text></g>
+            <g class="d" style="animation-delay: 1.1s"><rect x="340" y="168" width="260" height="70" rx="10" fill="#0B0C0F" stroke="#2A2E35"/><text x="358" y="192" font-size="11" fill="#A3A9B0" font-family="IBM Plex Mono, monospace">mga_beacon_claims.xlsx</text><text x="358" y="212" font-size="11" fill="#5C626A" font-family="IBM Plex Mono, monospace">LossRun › D3</text><text x="582" y="224" text-anchor="end" font-size="16" fill="#F0A35E" font-family="IBM Plex Mono, monospace">496,000</text></g>
+          </svg>
+        {/if}
+
+        {#if vals.cur.isAudN}
+          <svg viewBox="0 0 320 300" role="img" aria-label="1,208,500 is the sum of 712,500 from mga_apex_bordereau.xlsx cell C5 and 496,000 from mga_beacon_claims.xlsx cell D3" style="display: block; width: 100%; height: auto; font-family: 'IBM Plex Sans', sans-serif">
+            <path d="M160 68 V116" pathLength="1" fill="none" stroke="#F0A35E" stroke-width="1.4" class="ln" style="animation-delay: .3s"/>
+            <path d="M200 68 C200 88 308 82 308 108 V226 Q308 236 298 236 H296" pathLength="1" fill="none" stroke="#F0A35E" stroke-width="1.4" class="ln" style="animation-delay: .5s"/>
+            <g class="d"><rect x="50" y="8" width="220" height="60" rx="10" fill="#14171B" stroke="#F0A35E"/><text x="160" y="32" text-anchor="middle" font-size="10.5" fill="#A3A9B0" font-family="IBM Plex Mono, monospace">COMMERCIAL AUTO · LOSSES</text><text x="160" y="56" text-anchor="middle" font-size="18" fill="#ECEDEE" font-family="IBM Plex Mono, monospace">1,208,500</text></g>
+            <g class="d" style="animation-delay: .9s"><rect x="8" y="116" width="288" height="70" rx="10" fill="#0B0C0F" stroke="#2A2E35"/><text x="24" y="140" font-size="11" fill="#A3A9B0" font-family="IBM Plex Mono, monospace">mga_apex_bordereau.xlsx</text><text x="24" y="168" font-size="11" fill="#5C626A" font-family="IBM Plex Mono, monospace">Q4_Bordereau › C5</text><text x="280" y="170" text-anchor="end" font-size="16" fill="#F0A35E" font-family="IBM Plex Mono, monospace">712,500</text></g>
+            <g class="d" style="animation-delay: 1.1s"><rect x="8" y="202" width="288" height="70" rx="10" fill="#0B0C0F" stroke="#2A2E35"/><text x="24" y="226" font-size="11" fill="#A3A9B0" font-family="IBM Plex Mono, monospace">mga_beacon_claims.xlsx</text><text x="24" y="254" font-size="11" fill="#5C626A" font-family="IBM Plex Mono, monospace">LossRun › D3</text><text x="280" y="256" text-anchor="end" font-size="16" fill="#F0A35E" font-family="IBM Plex Mono, monospace">496,000</text></g>
+          </svg>
+        {/if}
+
+        {#if vals.cur.isAI}
+          <div style="display: flex; flex-direction: column; gap: 14px; width: 100%">
+            <div class="d" style="align-self: flex-end; max-width: min(460px, 82%); padding: 14px 18px; border-radius: 18px 18px 4px 18px; background: #ECEDEE; color: #111317; font-size: 15.5px; line-height: 1.45">What's our Commercial Auto loss ratio across partners?</div>
+            <div class="d mono" style="animation-delay: .6s; align-self: flex-start; display: inline-flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 8px; border: 1px solid #2A2E35; font-size: 12.5px; color: #A3A9B0"><span style="width: 7px; height: 7px; border-radius: 50%; background: #4ADE80"></span>shale_query · MCP · 4 ms · 1 file held</div>
+            <div class="d" style="animation-delay: 1.2s; align-self: flex-start; max-width: min(560px, 88%); padding: 14px 18px; border-radius: 18px 18px 18px 4px; background: #1A1D22; border: 1px solid #2A2E35; font-size: 15.5px; line-height: 1.55">64.6%. Losses of 1,208,500 on 1,870,000 premium, from <span class="mono" style="font-size: 13.5px; color: #F0A35E">apex C5</span> and <span class="mono" style="font-size: 13.5px; color: #F0A35E">beacon D3</span>. One upload was held because its total didn't match.</div>
+            <div class="d" style="animation-delay: 1.9s; align-self: flex-end; max-width: min(460px, 82%); padding: 14px 18px; border-radius: 18px 18px 4px 18px; background: #ECEDEE; color: #111317; font-size: 15.5px; line-height: 1.45">Which partner drives most of it?</div>
+            <div class="d" style="animation-delay: 2.6s; align-self: flex-start; max-width: min(560px, 88%); padding: 14px 18px; border-radius: 18px 18px 18px 4px; background: #1A1D22; border: 1px solid #2A2E35; font-size: 15.5px; line-height: 1.55">Apex. 712,500 of the 1,208,500, about 59%, from <span class="mono" style="font-size: 13.5px; color: #F0A35E">apex C5</span>.</div>
+          </div>
+        {/if}
+
+        {#if vals.cur.foot}<p class="mono" style="margin: auto 0 0; padding-top: 18px; border-top: 1px solid #1A1D22; font-size: 12px; line-height: 1.6; color: #5C626A">{vals.cur.foot}</p>{/if}
+            </div>
+          {/if}
         {/each}
       </div>
+{#if vals.wide}
       <div class="panel case-panel">
         <div>
           <p style="margin: 0; font-size: clamp(22px, 2.4vw, 30px); line-height: 1.25; letter-spacing: -0.02em; font-weight: 500">{vals.cur.q}</p>
@@ -968,6 +1232,7 @@
 
         {#if vals.cur.foot}<p class="mono" style="margin: auto 0 0; padding-top: 18px; border-top: 1px solid #1A1D22; font-size: 12px; line-height: 1.6; color: #5C626A">{vals.cur.foot}</p>{/if}
       </div>
+      {/if}
     </div>
   </section>
 

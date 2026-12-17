@@ -66,7 +66,7 @@ fn query_source_allowlist_enforces_tenant_isolation() {
     ];
 
     let (provs, has_sink) = validate_query_sources(
-        r#"FROM source("s3://acme-finance/invoices/2026") EXTRACT { vendor: string, total: float } INTO postgres("postgres://u:p@h/db", table = "inv", mode = "sync")"#,
+        r#"FROM source("s3://acme-finance/invoices/2026") EXTRACT { vendor: string, total: float } INTO postgres("postgres://u:p@93.184.216.34/db", table = "inv", mode = "sync")"#,
         &sources,
         false,
     )
@@ -293,10 +293,14 @@ fn ssrf_and_traversal_guards_block_internal_hosts_and_dotdot() {
         "postgres://u:p@172.16.0.4:5432/db",
         "postgres://u:p@localhost:5432/db",
         "postgres://u:p@[::1]:5432/db",
+        "postgres://u:p@93.184.216.34:5432/db?hostaddr=127.0.0.1",
+        "postgres://u@127.0.0.1@93.184.216.34:5432/db",
+        "postgres://u:p@nonexistent.invalid:5432/db",
+        "host=127.0.0.1 port=5432 dbname=db",
     ] {
         assert!(validate_public_pg_target(bad, false).is_err(), "expected {bad} blocked");
     }
-    assert!(validate_public_pg_target("postgres://u:p@ep-cool.us-east-2.aws.neon.tech:5432/db?sslmode=require", false).is_ok());
+    assert!(validate_public_pg_target("postgres://u:p@93.184.216.34:5432/db?sslmode=require", false).is_ok());
     assert!(validate_public_pg_target("postgres://u:p@localhost:5432/db", true).is_ok());
 
     let sources = vec![Source {
@@ -474,4 +478,205 @@ async fn router_validates_queries_sources_and_pg_table_identifiers() {
     let (st_v2, v_v2) = dispatch_test(&hosted, "POST", "/api/verify", Some(&cookie), br#"{"uri":"gdrive://unconnected","schema":"a:STRING"}"#).await;
     assert_eq!(st_v2, 400);
     assert!(v_v2["error"].as_str().unwrap().contains("not in this workspace"));
+}
+
+#[tokio::test]
+async fn local_store_persists_secrets_across_restarts_without_exposing_to_http() {
+    use shale_cloud::models::{Connection, Destination, QuarantineItem};
+
+    let dir = tempdir().unwrap();
+    let crypto = Crypto::from_config("", "", dir.path(), true).unwrap();
+
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::PermissionsExt;
+        let mode = std::fs::metadata(dir.path().join("local.key")).unwrap().permissions().mode() & 0o777;
+        assert_eq!(mode, 0o600, "local.key must be owner-read-only 0600");
+    }
+
+    let store = CloudStore::open(None, dir.path()).await.unwrap();
+    let me = store.ensure_local_me().unwrap().unwrap();
+    store.set_workspace_stripe_customer(&me.workspace.id, "cus_persist").await.unwrap();
+    store.update_workspace_billing(&me.workspace.id, "cloud", Some("sub_persist"), Some("2027-01-01T00:00:00Z"), false).await.unwrap();
+
+    let ref_enc = crypto.encrypt("refresh_secret_tok").unwrap();
+    let acc_enc = crypto.encrypt("access_secret_tok").unwrap();
+    store
+        .upsert_connection(&Connection {
+            id: "conn_p1".into(),
+            provider: "gdrive".into(),
+            status: "connected".into(),
+            account_label: "fin@acme.com".into(),
+            created_at: "2026-12-01T00:00:00Z".into(),
+            workspace_id: me.workspace.id.clone(),
+            refresh_token_enc: Some(ref_enc.clone()),
+            access_token_enc: Some(acc_enc.clone()),
+            expires_at: Some("2027-01-01T00:00:00Z".into()),
+            role_arn: None,
+            region: None,
+        })
+        .await
+        .unwrap();
+
+    let sq = shale_cloud::models::SavedQuery {
+        id: "sq_1".into(),
+        name: "Q".into(),
+        query: "FROM source(\"./a.xlsx\") EXTRACT *".into(),
+        updated_at: "2026-12-01T00:00:00Z".into(),
+    };
+    store.save_query(&me.workspace.id, &sq).await.unwrap();
+    let dsn_enc = crypto.encrypt("postgres://user:pass@localhost:5432/db").unwrap();
+    store
+        .create_destination(
+            &me.workspace.id,
+            &Destination {
+                id: "dst_p1".into(),
+                kind: "postgres".into(),
+                label: "postgres · inv".into(),
+                saved_query_id: "sq_1".into(),
+                saved_query_name: "Q".into(),
+                mode: "sync".into(),
+                schedule: "manual".into(),
+                last_run_at: None,
+                last_result: None,
+                status: "ok".into(),
+                connection_string_enc: dsn_enc.clone(),
+                table_name: "inv".into(),
+            },
+        )
+        .await
+        .unwrap();
+
+    let src = Source {
+        id: "src_p1".into(),
+        connection_id: "conn_p1".into(),
+        provider: "gdrive".into(),
+        name: "Fin".into(),
+        uri: "gdrive://f1".into(),
+        include_subfolders: false,
+        schedule: "manual".into(),
+        file_count: 0,
+        quarantined_count: 1,
+        last_sync_at: None,
+        status: "warning".into(),
+    };
+    store.add_source(&me.workspace.id, &src).await.unwrap();
+    store
+        .add_quarantine(
+            &me.workspace.id,
+            &QuarantineItem {
+                id: "quar_p1".into(),
+                source_id: "src_p1".into(),
+                file: "bad.xlsx".into(),
+                source_uri: "gdrive://f1/bad.xlsx".into(),
+                reason: "bad".into(),
+                seen_at: "2026-12-01T00:00:00Z".into(),
+            },
+        )
+        .await
+        .unwrap();
+    drop(store);
+
+    // Reopen persisted redb and verify encrypted fields + workspace subscription survived restart
+    let reopened = CloudStore::open(None, dir.path()).await.unwrap();
+    let me2 = reopened.ensure_local_me().unwrap().unwrap();
+    assert_eq!(me2.workspace.stripe_customer_id.as_deref(), Some("cus_persist"));
+    assert_eq!(me2.workspace.stripe_subscription_id.as_deref(), Some("sub_persist"));
+    assert_eq!(me2.workspace.s3_external_id, "shale-local-ext");
+
+    let conn2 = reopened.get_connection(&me.workspace.id, "conn_p1").await.unwrap().unwrap();
+    assert_eq!(conn2.workspace_id, me.workspace.id);
+    assert_eq!(conn2.refresh_token_enc.as_deref(), Some(ref_enc.as_str()));
+    assert_eq!(conn2.access_token_enc.as_deref(), Some(acc_enc.as_str()));
+
+    let dst2 = reopened.get_destination(&me.workspace.id, "dst_p1").await.unwrap().unwrap();
+    assert_eq!(dst2.connection_string_enc, dsn_enc);
+    assert_eq!(dst2.table_name, "inv");
+
+    // Verify HTTP responses strip internal/secret fields and source deletion clears quarantine
+    let state = AppState::new(
+        CloudConfig::from_env(dir.path().to_path_buf(), "http://127.0.0.1:18080".into(), true),
+        reopened,
+        crypto,
+    );
+    let (st, conns_json) = dispatch_test(&state, "GET", "/api/connections", None, b"").await;
+    assert_eq!(st, 200);
+    assert!(conns_json[0].get("refresh_token_enc").is_none());
+    assert!(conns_json[0].get("access_token_enc").is_none());
+
+    let (st, dsts_json) = dispatch_test(&state, "GET", "/api/destinations", None, b"").await;
+    assert_eq!(st, 200);
+    assert!(dsts_json[0].get("connection_string_enc").is_none());
+
+    assert_eq!(state.store.list_quarantine(&me.workspace.id).await.unwrap().len(), 1);
+    let (st, _) = dispatch_test(&state, "DELETE", "/api/sources/src_p1", None, b"").await;
+    assert_eq!(st, 204);
+    assert!(state.store.list_quarantine(&me.workspace.id).await.unwrap().is_empty());
+}
+
+#[tokio::test]
+async fn oauth_callbacks_require_matching_session_and_login_bind() {
+    use shale_cloud::models::OAuthState;
+
+    let dir = tempdir().unwrap();
+    let cfg = CloudConfig::from_env(dir.path().to_path_buf(), "http://127.0.0.1:18080".into(), false);
+    let crypto = Crypto::from_config(
+        "000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f",
+        "000102030405060708090a0b0c0d0e0f",
+        dir.path(),
+        false,
+    )
+    .unwrap();
+    let store = CloudStore::open(None, dir.path()).await.unwrap();
+    let (u1, _) = store
+        .upsert_user_identity("u1", "w1", "ext1", "id1", "a@acme.com", None, "email", "a@acme.com")
+        .await
+        .unwrap();
+    let raw_sess = crypto.random_token(24).unwrap();
+    store
+        .create_session(
+            &crypto.hash_token(&raw_sess),
+            &u1.id,
+            "w1",
+            &(chrono::Utc::now() + chrono::Duration::hours(1)).to_rfc3339(),
+        )
+        .await
+        .unwrap();
+    store
+        .put_oauth_state(&OAuthState {
+            state: "st_other_ws".into(),
+            kind: "connect".into(),
+            provider: "gdrive".into(),
+            workspace_id: Some("w_other".into()),
+            pkce_verifier: None,
+            expires_at: (chrono::Utc::now() + chrono::Duration::minutes(10)).to_rfc3339(),
+        })
+        .await
+        .unwrap();
+
+    let state = AppState::new(cfg, store, crypto);
+    let cookie = format!("shale_session={raw_sess}");
+
+    // Connection OAuth callback without session fails
+    let (st, _) = dispatch_test(&state, "GET", "/api/connections/gdrive/callback?code=c&state=st_other_ws", None, b"").await;
+    assert_eq!(st, 302);
+
+    // Login callback without matching shale_oauth_bind cookie fails
+    let (st, _) = dispatch_test(&state, "GET", "/api/auth/google/callback?code=c&state=badst", None, b"").await;
+    assert_eq!(st, 302);
+
+    // Connection OAuth callback with session belonging to a different workspace rejects state
+    let res = shale_cloud::oauth::finish_connection_oauth(
+        &state.cfg,
+        &state.store,
+        &state.crypto,
+        "gdrive",
+        "c",
+        "st_other_ws",
+        Some("w1"),
+    )
+    .await;
+    assert!(res.is_err());
+    assert!(res.unwrap_err().to_string().contains("does not belong"));
+    let _ = cookie;
 }

@@ -319,6 +319,7 @@ pub async fn finish_connection_oauth(
     provider: &str,
     code: &str,
     state: &str,
+    expected_ws_id: Option<&str>,
 ) -> Result<Connection> {
     let st = store
         .consume_oauth_state(state)
@@ -326,6 +327,11 @@ pub async fn finish_connection_oauth(
         .filter(|s| s.kind == "connect" && s.provider == provider)
         .ok_or_else(|| ShaleError::Engine("Invalid or expired OAuth state".into()))?;
     let ws_id = st.workspace_id.ok_or_else(|| ShaleError::Engine("Missing workspace in OAuth state".into()))?;
+    if let Some(exp_ws) = expected_ws_id
+        && ws_id != exp_ws
+    {
+        return Err(ShaleError::Engine("OAuth state does not belong to the signed-in workspace".into()));
+    }
     let redirect = format!(
         "{}/api/connections/{provider}/callback",
         cfg.api_public_url.trim_end_matches('/')

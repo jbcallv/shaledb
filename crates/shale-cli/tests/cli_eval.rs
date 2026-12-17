@@ -157,3 +157,67 @@ fn mcp_stdio_handles_errors_ping_unknown_methods_and_all_tools() {
     assert!(replies[10]["result"]["content"][0]["text"].as_str().unwrap().contains("Acme"));
     assert_eq!(replies[11]["result"]["isError"], true);
 }
+
+#[test]
+fn mcp_enforces_read_only_and_root_sandbox_and_csv_escapes_formulas() {
+    let dir = tempdir().unwrap();
+    let csv_in = dir.path().join("formulas.csv");
+    let csv_out = dir.path().join("safe.csv");
+    let cache = dir.path().join("cache");
+    std::fs::write(&csv_in, "Vendor,Amount\n=CMD('calc'),-42.5\n+SUM(A1:A2),10.0\n").unwrap();
+
+    let bin = env!("CARGO_BIN_EXE_shale");
+
+    // INTO csv escapes formula strings without corrupting negative numbers
+    let q = format!(
+        "FROM source(\"{}\") EXTRACT {{ vendor: STRING, amount: FLOAT }} INTO csv(\"{}\", mode = \"replace\")",
+        csv_in.display(),
+        csv_out.display()
+    );
+    let out = Command::new(bin)
+        .args(["--cache-dir", cache.to_str().unwrap(), "query", &q])
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{}", String::from_utf8_lossy(&out.stderr));
+    let rendered = std::fs::read_to_string(&csv_out).unwrap();
+    assert!(rendered.contains("'=CMD('calc')"), "missing quote escape: {rendered}");
+    assert!(rendered.contains("'+SUM(A1:A2)"), "missing + escape: {rendered}");
+    assert!(rendered.contains("-42.5"), "negative number corrupted: {rendered}");
+    assert!(!rendered.contains("'-42.5"), "negative number must not be escaped: {rendered}");
+
+    // MCP default policy blocks INTO, http://, and SHALE_MCP_ROOT escapes
+    let mut child = Command::new(bin)
+        .args(["--cache-dir", cache.to_str().unwrap(), "mcp"])
+        .env("SHALE_MCP_ROOT", dir.path())
+        .stdin(Stdio::piped())
+        .stdout(Stdio::piped())
+        .spawn()
+        .unwrap();
+    {
+        let stdin = child.stdin.as_mut().unwrap();
+        let reqs = [
+            json!({"jsonrpc":"2.0","id":1,"method":"tools/call","params":{"name":"shale_query","arguments":{"query":q}}}),
+            json!({"jsonrpc":"2.0","id":2,"method":"tools/call","params":{"name":"shale_query","arguments":{"query":"FROM source(\"http://127.0.0.1:8080/a.csv\") EXTRACT *"}}}),
+            json!({"jsonrpc":"2.0","id":3,"method":"tools/call","params":{"name":"shale_query","arguments":{"query":"FROM source(\"../escape.xlsx\") EXTRACT *"}}}),
+            json!({"jsonrpc":"2.0","id":4,"method":"tools/call","params":{"name":"shale_inspect","arguments":{"pattern":"/etc/passwd"}}}),
+        ];
+        for r in reqs {
+            writeln!(stdin, "{r}").unwrap();
+        }
+    }
+    let mcp_out = child.wait_with_output().unwrap();
+    assert!(mcp_out.status.success());
+    let lines: Vec<Value> = String::from_utf8_lossy(&mcp_out.stdout)
+        .lines()
+        .filter(|l| !l.trim().is_empty())
+        .map(|l| serde_json::from_str(l).unwrap())
+        .collect();
+    assert_eq!(lines.len(), 4);
+    for (i, rep) in lines.iter().enumerate() {
+        assert_eq!(rep["result"]["isError"], true, "expected error for req {}: {rep}", i + 1);
+    }
+    assert!(lines[0]["result"]["content"][0]["text"].as_str().unwrap().contains("INTO"));
+    assert!(lines[1]["result"]["content"][0]["text"].as_str().unwrap().contains("HTTP"));
+    assert!(lines[2]["result"]["content"][0]["text"].as_str().unwrap().contains("traversal"));
+    assert!(lines[3]["result"]["content"][0]["text"].as_str().unwrap().contains("SHALE_MCP_ROOT"));
+}

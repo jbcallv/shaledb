@@ -108,6 +108,9 @@ async fn handle_tool_call(engine: &ShaleEngine, id: Value, req: &Value) -> Value
             let Some(query) = args.and_then(|a| a.get("query")).and_then(Value::as_str) else {
                 return rpc_err(id, -32602, "Missing required string argument: query");
             };
+            if let Err(msg) = check_mcp_query_policy(query) {
+                return tool_err(id, &msg);
+            }
             match engine.execute(query).await {
                 Ok(res) => match render_result_sets(&res.result_sets, &res.batches, OutputFormat::Json) {
                     Ok(text) => {
@@ -140,6 +143,9 @@ async fn handle_tool_call(engine: &ShaleEngine, id: Value, req: &Value) -> Value
             let Some(pattern) = args.and_then(|a| a.get("pattern")).and_then(Value::as_str) else {
                 return rpc_err(id, -32602, "Missing required string argument: pattern");
             };
+            if let Err(msg) = check_mcp_source_policy(pattern) {
+                return tool_err(id, &msg);
+            }
             match engine.discover_schemas(pattern, &CloudAuth::from_env()) {
                 Ok(clusters) => tool_json(id, &json!({ "clusters": clusters })),
                 Err(e) => tool_err(id, &e.to_string()),
@@ -149,6 +155,9 @@ async fn handle_tool_call(engine: &ShaleEngine, id: Value, req: &Value) -> Value
             let Some(pattern) = args.and_then(|a| a.get("pattern")).and_then(Value::as_str) else {
                 return rpc_err(id, -32602, "Missing required string argument: pattern");
             };
+            if let Err(msg) = check_mcp_source_policy(pattern) {
+                return tool_err(id, &msg);
+            }
             match inspect_json(engine, pattern, &CloudAuth::from_env(), false) {
                 Ok(val) => tool_json(id, &val),
                 Err(e) => tool_err(id, &e.to_string()),
@@ -161,6 +170,9 @@ async fn handle_tool_call(engine: &ShaleEngine, id: Value, req: &Value) -> Value
             let Some(schema) = args.and_then(|a| a.get("schema")).and_then(Value::as_str) else {
                 return rpc_err(id, -32602, "Missing required string argument: schema");
             };
+            if let Err(msg) = check_mcp_source_policy(pattern) {
+                return tool_err(id, &msg);
+            }
             match verify_json(engine, pattern, schema, &CloudAuth::from_env(), false) {
                 Ok(val) => tool_json(id, &val),
                 Err(e) => tool_err(id, &e.to_string()),
@@ -169,12 +181,15 @@ async fn handle_tool_call(engine: &ShaleEngine, id: Value, req: &Value) -> Value
         "shale_connectors" => {
             let auth = CloudAuth::from_env();
             let ocr = std::env::var("SHALE_OCR").unwrap_or_else(|_| "auto".into());
+            let allow_net = std::env::var("SHALE_MCP_ALLOW_NETWORK").as_deref() == Ok("1");
+            let allow_write = std::env::var("SHALE_MCP_ALLOW_WRITE").as_deref() == Ok("1");
             tool_json(
                 id,
                 &json!({
                     "local": true,
-                    "postgres": true,
-                    "http": true,
+                    "postgres": allow_write,
+                    "http": allow_net,
+                    "read_only": !allow_write,
                     "gdrive": auth.gdrive_token.is_some(),
                     "dropbox": auth.dropbox_token.is_some(),
                     "gcs": auth.gcs_token.is_some(),
@@ -185,6 +200,70 @@ async fn handle_tool_call(engine: &ShaleEngine, id: Value, req: &Value) -> Value
         }
         _ => tool_err(id, &format!("Unknown tool '{tool}'")),
     }
+}
+
+fn check_mcp_query_policy(query: &str) -> std::result::Result<(), String> {
+    let ast = shale_lang::parse_query(query).map_err(|e| e.to_string())?;
+    let allow_write = std::env::var("SHALE_MCP_ALLOW_WRITE").as_deref() == Ok("1");
+    if ast.into_sink.is_some() && !allow_write {
+        return Err("INTO sinks are disabled in MCP read-only mode (set SHALE_MCP_ALLOW_WRITE=1 to enable)".into());
+    }
+    let mut uris = Vec::new();
+    collect_ast_uris(&ast, &mut uris);
+    for u in uris {
+        check_mcp_source_policy(&u)?;
+    }
+    Ok(())
+}
+
+fn collect_ast_uris(ast: &shale_lang::QueryAst, out: &mut Vec<String>) {
+    for cte in &ast.ctes {
+        collect_ast_uris(&cte.query, out);
+    }
+    if let shale_lang::SourceTarget::Uri(u) = &ast.source.target {
+        out.push(u.clone());
+    }
+    for j in &ast.joins {
+        if let shale_lang::SourceTarget::Uri(u) = &j.source.target {
+            out.push(u.clone());
+        }
+    }
+}
+
+fn check_mcp_source_policy(uri: &str) -> std::result::Result<(), String> {
+    let lower = uri.trim().to_ascii_lowercase();
+    let allow_net = std::env::var("SHALE_MCP_ALLOW_NETWORK").as_deref() == Ok("1");
+    if (lower.starts_with("http://") || lower.starts_with("https://")) && !allow_net {
+        return Err("HTTP/HTTPS source URIs are disabled in MCP mode (set SHALE_MCP_ALLOW_NETWORK=1 to enable)".into());
+    }
+    if (lower.starts_with("postgres://") || lower.starts_with("postgresql://")) && !allow_net {
+        return Err("postgres:// sources are disabled in MCP mode (set SHALE_MCP_ALLOW_NETWORK=1 to enable)".into());
+    }
+    if let Ok(root) = std::env::var("SHALE_MCP_ROOT")
+        && !root.trim().is_empty()
+        && !lower.contains("://")
+    {
+        if std::path::Path::new(uri).components().any(|c| matches!(c, std::path::Component::ParentDir)) {
+            return Err("Path traversal '..' is not allowed when SHALE_MCP_ROOT is set".into());
+        }
+        let root_can = std::fs::canonicalize(root.trim()).map_err(|e| format!("Invalid SHALE_MCP_ROOT: {e}"))?;
+        let candidate = std::path::Path::new(uri);
+        let probe = if candidate.is_absolute() {
+            candidate.to_path_buf()
+        } else {
+            root_can.join(candidate)
+        };
+        let mut check = probe.clone();
+        while !check.exists() {
+            let Some(p) = check.parent() else { break };
+            check = p.to_path_buf();
+        }
+        let can = std::fs::canonicalize(&check).map_err(|e| format!("Invalid path '{uri}': {e}"))?;
+        if !can.starts_with(&root_can) {
+            return Err(format!("Path '{uri}' escapes SHALE_MCP_ROOT"));
+        }
+    }
+    Ok(())
 }
 
 fn rpc_ok(id: Value, result: Value) -> Value {

@@ -17,6 +17,7 @@ serde_json.workspace = true
 shale-cloud = { path = "../shale-cloud" }
 shale-connectors = { path = "../shale-connectors" }
 shale-engine = { path = "../shale-engine" }
+shale-lang = { path = "../shale-lang" }
 shale-synthesizer = { path = "../shale-synthesizer" }
 shale-types = { path = "../shale-types" }
 shale-verifier = { path = "../shale-verifier" }

@@ -5,6 +5,7 @@ pub struct CloudConfig {
     pub local_mode: bool,
     pub cache_dir: PathBuf,
     pub engine_url: String,
+    pub engine_token: Option<String>,
     pub database_url: Option<String>,
     pub public_dashboard_url: String,
     pub api_public_url: String,
@@ -44,6 +45,7 @@ impl CloudConfig {
             local_mode,
             cache_dir,
             engine_url,
+            engine_token: get_opt("SHALE_ENGINE_TOKEN"),
             database_url: get_opt("DATABASE_URL"),
             public_dashboard_url: get_or(
                 "PUBLIC_DASHBOARD_URL",

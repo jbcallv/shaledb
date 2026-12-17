@@ -41,11 +41,24 @@ pub async fn serve_cloud(cfg: CloudConfig, addr: &str) -> Result<()> {
         state.cfg.engine_url
     );
 
+    let sem = Arc::new(tokio::sync::Semaphore::new(256));
     loop {
-        let (stream, _) = listener.accept().await?;
-        let st = Arc::clone(&state);
-        tokio::spawn(async move {
-            handle_tcp(stream, st).await;
-        });
+        match listener.accept().await {
+            Ok((stream, _)) => {
+                let Ok(permit) = sem.clone().try_acquire_owned() else {
+                    drop(stream);
+                    continue;
+                };
+                let st = Arc::clone(&state);
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    handle_tcp(stream, st).await;
+                });
+            }
+            Err(e) => {
+                eprintln!("[shale-cloud] accept error: {e}");
+                tokio::time::sleep(std::time::Duration::from_millis(50)).await;
+            }
+        }
     }
 }

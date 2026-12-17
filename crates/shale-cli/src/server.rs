@@ -58,14 +58,22 @@ struct VerifyPayload {
 struct EnginePool {
     base_cache_dir: PathBuf,
     cloud_only: bool,
+    local_only: bool,
+    engine_token: Option<String>,
     engines: RwLock<HashMap<String, Arc<ShaleEngine>>>,
 }
 
 impl EnginePool {
-    fn new(base_cache_dir: &Path, cloud_only: bool) -> Self {
+    fn new(base_cache_dir: &Path, cloud_only: bool, local_only: bool) -> Self {
+        let engine_token = std::env::var("SHALE_ENGINE_TOKEN")
+            .ok()
+            .map(|s| s.trim().to_string())
+            .filter(|s| !s.is_empty());
         Self {
             base_cache_dir: base_cache_dir.to_path_buf(),
             cloud_only,
+            local_only,
+            engine_token,
             engines: RwLock::new(HashMap::new()),
         }
     }
@@ -85,15 +93,18 @@ impl EnginePool {
             return Ok(Arc::clone(eng));
         }
 
+        let mut map = self.engines.write().unwrap();
+        if let Some(eng) = map.get(&key) {
+            return Ok(Arc::clone(eng));
+        }
         let dir = if key == "_default" {
             self.base_cache_dir.clone()
         } else {
             self.base_cache_dir.join("workspaces").join(&key)
         };
         let eng = Arc::new(ShaleEngine::new(dir)?.with_cloud_only(self.cloud_only));
-        let mut map = self.engines.write().unwrap();
-        let entry = map.entry(key).or_insert_with(|| Arc::clone(&eng));
-        Ok(Arc::clone(entry))
+        map.insert(key, Arc::clone(&eng));
+        Ok(eng)
     }
 }
 
@@ -104,15 +115,29 @@ pub async fn serve_http(cache_dir: &Path, addr: &str, cloud_only: bool) -> Resul
 }
 
 pub async fn serve_listener(cache_dir: &Path, listener: TcpListener, cloud_only: bool) -> Result<()> {
-    let pool = Arc::new(EnginePool::new(cache_dir, cloud_only));
+    let local_only = listener.local_addr().is_ok_and(|a| a.ip().is_loopback());
+    let pool = Arc::new(EnginePool::new(cache_dir, cloud_only, local_only));
     let _ = pool.get(None)?;
 
+    let sem = Arc::new(tokio::sync::Semaphore::new(256));
     loop {
-        let (stream, _) = listener.accept().await?;
-        let p = Arc::clone(&pool);
-        tokio::spawn(async move {
-            let _ = handle_conn(stream, p).await;
-        });
+        match listener.accept().await {
+            Ok((stream, _)) => {
+                let Ok(permit) = sem.clone().try_acquire_owned() else {
+                    drop(stream);
+                    continue;
+                };
+                let p = Arc::clone(&pool);
+                tokio::spawn(async move {
+                    let _permit = permit;
+                    let _ = handle_conn(stream, p).await;
+                });
+            }
+            Err(e) => {
+                eprintln!("[shale] accept error: {e}");
+                tokio::time::sleep(StdDuration::from_millis(50)).await;
+            }
+        }
     }
 }
 
@@ -124,8 +149,8 @@ async fn handle_conn(mut stream: TcpStream, pool: Arc<EnginePool>) -> Result<()>
     if head.is_empty() {
         return Ok(());
     }
-    if head.starts_with("OPTIONS ") {
-        return write_json(&mut stream, 204, "").await;
+    if pool.local_only && !engine_host_is_local(&head) {
+        return write_json(&mut stream, 403, &json!({"error": "Invalid Host header"}).to_string()).await;
     }
     if head.starts_with("GET /health") {
         return write_json(
@@ -134,6 +159,11 @@ async fn handle_conn(mut stream: TcpStream, pool: Arc<EnginePool>) -> Result<()>
             &json!({"status": "ok", "version": env!("CARGO_PKG_VERSION")}).to_string(),
         )
         .await;
+    }
+    if let Some(expected) = pool.engine_token.as_deref()
+        && !engine_bearer_matches(&head, expected)
+    {
+        return write_json(&mut stream, 401, &json!({"error": "Unauthorized"}).to_string()).await;
     }
     if head.starts_with("GET /connectors") {
         let env_auth = CloudAuth::from_env();
@@ -445,17 +475,67 @@ async fn read_http_request(stream: &mut TcpStream) -> Result<(String, String)> {
     Ok((head, body))
 }
 
+fn header_val<'a>(head: &'a str, name: &str) -> Option<&'a str> {
+    head.lines().skip(1).find_map(|l| {
+        let (k, v) = l.split_once(':')?;
+        k.trim().eq_ignore_ascii_case(name).then(|| v.trim())
+    })
+}
+
+fn engine_host_is_local(head: &str) -> bool {
+    let Some(raw) = header_val(head, "host").filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let host = if raw.starts_with('[') {
+        raw.split(']').next().unwrap_or("").trim_start_matches('[')
+    } else {
+        raw.split(':').next().unwrap_or("")
+    };
+    matches!(host.to_ascii_lowercase().as_str(), "localhost" | "127.0.0.1" | "::1")
+}
+
+fn engine_bearer_matches(head: &str, expected: &str) -> bool {
+    let Some(auth) = header_val(head, "authorization") else {
+        return false;
+    };
+    let Some(tok) = auth.strip_prefix("Bearer ").or_else(|| auth.strip_prefix("bearer ")) else {
+        return false;
+    };
+    let a = tok.as_bytes();
+    let b = expected.as_bytes();
+    a.len() == b.len() && a.iter().zip(b).fold(0u8, |acc, (x, y)| acc | (x ^ y)) == 0
+}
+
 async fn write_json(stream: &mut TcpStream, status: u16, body: &str) -> Result<()> {
     let reason = match status {
         200 => "OK",
         204 => "No Content",
         400 => "Bad Request",
+        401 => "Unauthorized",
+        403 => "Forbidden",
         _ => "Not Found",
     };
     let resp = format!(
-        "HTTP/1.1 {status} {reason}\r\nAccess-Control-Allow-Origin: *\r\nAccess-Control-Allow-Methods: GET, POST, OPTIONS\r\nAccess-Control-Allow-Headers: Content-Type\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+        "HTTP/1.1 {status} {reason}\r\nCache-Control: no-store\r\nContent-Type: application/json\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
         body.len()
     );
     stream.write_all(resp.as_bytes()).await?;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{engine_bearer_matches, engine_host_is_local};
+
+    #[test]
+    fn engine_security_guards_check_host_and_bearer() {
+        assert!(engine_host_is_local("POST /query HTTP/1.1\r\nHost: 127.0.0.1:8080\r\n\r\n"));
+        assert!(engine_host_is_local("POST /query HTTP/1.1\r\nHost: localhost:8080\r\n\r\n"));
+        assert!(!engine_host_is_local("POST /query HTTP/1.1\r\nHost: evil.com:8080\r\n\r\n"));
+        assert!(!engine_host_is_local("POST /query HTTP/1.1\r\n\r\n"));
+
+        assert!(engine_bearer_matches("POST /query HTTP/1.1\r\nAuthorization: Bearer sec123\r\n\r\n", "sec123"));
+        assert!(!engine_bearer_matches("POST /query HTTP/1.1\r\nAuthorization: Bearer wrong\r\n\r\n", "sec123"));
+        assert!(!engine_bearer_matches("POST /query HTTP/1.1\r\n\r\n", "sec123"));
+    }
 }

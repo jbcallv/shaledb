@@ -35,62 +35,122 @@ pub fn validate_public_pg_target(dsn: &str, local_mode: bool) -> Result<()> {
     if local_mode {
         return Ok(());
     }
-    let hosts = extract_pg_hosts(dsn);
+    if dsn.chars().any(|c| c.is_control() || c == '\\') {
+        return Err(ShaleError::Engine("Invalid characters in Postgres connection string".into()));
+    }
+    if has_kv_param(dsn, "hostaddr") {
+        return Err(ShaleError::Engine(
+            "Postgres hostaddr parameter is disabled in hosted mode".into(),
+        ));
+    }
+    let hosts = extract_pg_hosts(dsn)?;
     if hosts.is_empty() {
         return Err(ShaleError::Engine("Postgres destination URI missing host".into()));
     }
     for host in hosts {
         let lower = host.trim().trim_matches(['[', ']']).to_ascii_lowercase();
-        if lower.is_empty()
-            || lower == "localhost"
-            || lower.ends_with(".local")
-            || lower.ends_with(".internal")
-            || lower.ends_with(".localhost")
+        let host_nodot = lower.trim_end_matches('.');
+        if host_nodot.is_empty()
+            || host_nodot.contains(',')
+            || host_nodot == "localhost"
+            || host_nodot.ends_with(".local")
+            || host_nodot.ends_with(".internal")
+            || host_nodot.ends_with(".localhost")
+            || host_nodot.ends_with(".arpa")
         {
             return Err(ShaleError::Engine(format!(
                 "Private or loopback Postgres host is not allowed in hosted mode: '{host}'"
             )));
         }
-        if let Ok(ip) = lower.parse::<IpAddr>() {
+        if let Ok(ip) = host_nodot.parse::<IpAddr>() {
             if is_non_public_ip(ip) {
                 return Err(ShaleError::Engine(format!(
                     "Private or loopback Postgres address is not allowed in hosted mode: '{host}'"
                 )));
             }
-        } else if let Ok(addrs) = (lower.as_str(), 5432).to_socket_addrs() {
-            for sa in addrs {
-                if is_non_public_ip(sa.ip()) {
-                    return Err(ShaleError::Engine(format!(
-                        "Postgres host '{host}' resolves to a private or loopback address"
-                    )));
-                }
+        } else {
+            let addrs: Vec<_> = (host_nodot, 5432)
+                .to_socket_addrs()
+                .map_err(|_| ShaleError::Engine(format!("Could not resolve Postgres host '{host}'")))?
+                .collect();
+            if addrs.is_empty() {
+                return Err(ShaleError::Engine(format!("Postgres host '{host}' resolved to no addresses")));
+            }
+            if addrs.iter().any(|sa| is_non_public_ip(sa.ip())) {
+                return Err(ShaleError::Engine(format!(
+                    "Postgres host '{host}' resolves to a private or loopback address"
+                )));
             }
         }
     }
     Ok(())
 }
 
-fn extract_pg_hosts(dsn: &str) -> Vec<String> {
-    if let Ok(u) = url::Url::parse(dsn)
-        && let Some(h) = u.host_str()
-    {
-        return h
-            .split(',')
-            .map(|s| s.split(':').next().unwrap_or("").trim().to_string())
-            .filter(|s| !s.is_empty())
-            .collect();
-    }
-    for part in dsn.split_whitespace() {
-        if let Some(val) = part.strip_prefix("host=").or_else(|| part.strip_prefix("hostaddr=")) {
-            let clean = val.trim_matches(['\'', '"']);
-            return clean
-                .split(',')
-                .map(|s| s.trim().to_string())
-                .filter(|s| !s.is_empty())
-                .collect();
+fn has_kv_param(dsn: &str, key: &str) -> bool {
+    let lower = dsn.to_ascii_lowercase();
+    if let Some((_, query)) = lower.split_once('?') {
+        for pair in query.split('&') {
+            if let Some((k, _)) = pair.split_once('=')
+                && k.trim() == key
+            {
+                return true;
+            }
         }
     }
-    Vec::new()
+    for tok in lower.split_whitespace() {
+        if let Some((k, _)) = tok.split_once('=')
+            && k.trim() == key
+        {
+            return true;
+        }
+    }
+    false
+}
+
+fn extract_pg_hosts(dsn: &str) -> Result<Vec<String>> {
+    if let Some((_, rest)) = dsn.split_once("://") {
+        let authority = rest.split(['/', '?']).next().unwrap_or("");
+        if authority.matches('@').count() > 1 {
+            return Err(ShaleError::Engine("Ambiguous '@' in Postgres URI authority".into()));
+        }
+        let u = url::Url::parse(dsn).map_err(|e| ShaleError::Engine(format!("Invalid Postgres URI: {e}")))?;
+        let mut hosts = Vec::new();
+        if let Some(h) = u.host_str() {
+            for s in h.split(',') {
+                let hpart = if s.starts_with('[') { s } else { s.split(':').next().unwrap_or("") };
+                let t = hpart.trim();
+                if !t.is_empty() {
+                    hosts.push(t.to_string());
+                }
+            }
+        }
+        for (k, v) in u.query_pairs() {
+            if k.eq_ignore_ascii_case("host") {
+                for s in v.split(',') {
+                    let t = s.trim();
+                    if !t.is_empty() {
+                        hosts.push(t.to_string());
+                    }
+                }
+            }
+        }
+        return Ok(hosts);
+    }
+    let mut hosts = Vec::new();
+    for part in dsn.split_whitespace() {
+        if let Some((k, val)) = part.split_once('=')
+            && k.eq_ignore_ascii_case("host")
+        {
+            let clean = val.trim_matches(['\'', '"']);
+            for s in clean.split(',') {
+                let t = s.trim();
+                if !t.is_empty() {
+                    hosts.push(t.to_string());
+                }
+            }
+        }
+    }
+    Ok(hosts)
 }
 
 fn is_non_public_ip(ip: IpAddr) -> bool {
@@ -323,9 +383,13 @@ async fn post_engine_query(
 
 async fn post_engine_json(cfg: &CloudConfig, endpoint: &str, payload: JsonVal) -> Result<JsonVal> {
     let url = format!("{}{endpoint}", cfg.engine_url.trim_end_matches('/'));
+    let token = cfg.engine_token.clone();
     let fut = tokio::task::spawn_blocking(move || -> Result<(u16, JsonVal)> {
-        let resp = engine_http_agent()
-            .post(&url)
+        let mut req = engine_http_agent().post(&url);
+        if let Some(tok) = token.as_deref() {
+            req = req.header("Authorization", &format!("Bearer {tok}"));
+        }
+        let resp = req
             .send_json(&payload)
             .map_err(|e| ShaleError::Engine(format!("Engine connection failed: {e}")))?;
         let status = resp.status().as_u16();

@@ -2,7 +2,7 @@ FROM lukemathwalker/cargo-chef:latest-rust-1-bookworm AS chef
 WORKDIR /app
 
 FROM chef AS planner
-COPY Cargo.toml ./
+COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 RUN cargo chef prepare --recipe-path recipe.json
 
@@ -11,7 +11,7 @@ RUN apt-get update && apt-get install -y cmake pkg-config && rm -rf /var/lib/apt
 COPY --from=planner /app/recipe.json recipe.json
 ENV CARGO_BUILD_JOBS=2
 RUN cargo chef cook --release --bin shale --recipe-path recipe.json
-COPY Cargo.toml ./
+COPY Cargo.toml Cargo.lock ./
 COPY crates ./crates
 RUN cargo build --release --bin shale
 

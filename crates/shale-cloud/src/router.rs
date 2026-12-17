@@ -128,9 +128,25 @@ impl HttpResp {
     }
 }
 
+fn host_header_is_local(host: Option<&str>) -> bool {
+    let Some(raw) = host.map(str::trim).filter(|s| !s.is_empty()) else {
+        return false;
+    };
+    let name = if raw.starts_with('[') {
+        raw.split(']').next().unwrap_or("").trim_start_matches('[')
+    } else {
+        raw.split(':').next().unwrap_or("")
+    };
+    matches!(name.to_ascii_lowercase().as_str(), "localhost" | "127.0.0.1" | "::1")
+}
+
 pub async fn handle_tcp(mut stream: TcpStream, state: Arc<AppState>) {
     let Ok(Ok(Some(req))) = tokio::time::timeout(StdDuration::from_secs(15), read_http(&mut stream)).await else { return };
     let origin = req.headers.get("origin").cloned();
+    if state.cfg.local_mode && !host_header_is_local(req.headers.get("host").map(String::as_str)) {
+        let _ = write_http(&mut stream, &state.cfg, origin.as_deref(), HttpResp::err(400, "Invalid Host header")).await;
+        return;
+    }
     let resp = dispatch(&state, req).await;
     let _ = write_http(&mut stream, &state.cfg, origin.as_deref(), resp).await;
 }
@@ -203,10 +219,15 @@ async fn dispatch(state: &AppState, req: HttpReq) -> HttpResp {
         _ => {}
     }
 
-    // OAuth connection callbacks resolve workspace via `state`, not session cookie requirement if cross-site.
     if req.method == "GET" && sub.starts_with("/connections/") && sub.ends_with("/callback") {
         let prov = sub.trim_start_matches("/connections/").trim_end_matches("/callback");
-        return handle_conn_callback(state, &req, prov).await;
+        let dash = state.cfg.public_dashboard_url.trim_end_matches('/');
+        let expected_ws = match authenticate(state, &req).await {
+            Ok(Some(me)) => me.workspace.id,
+            Ok(None) => return conn_err_redirect(dash, "Sign in required before completing cloud connection"),
+            Err(_) => return conn_err_redirect(dash, "Internal authentication error"),
+        };
+        return handle_conn_callback(state, &req, prov, Some(&expected_ws)).await;
     }
 
     let mut me = match authenticate(state, &req).await {
@@ -440,25 +461,48 @@ async fn handle_magic_verify(state: &AppState, req: &HttpReq) -> HttpResp {
 async fn handle_login_start(state: &AppState, provider: &str) -> HttpResp {
     let dash = state.cfg.public_dashboard_url.trim_end_matches('/');
     match start_login_oauth(&state.cfg, &state.store, &state.crypto, provider).await {
-        Ok(url) => HttpResp::redirect(&url),
+        Ok(url) => {
+            let mut resp = HttpResp::redirect(&url);
+            if let Ok(parsed) = Url::parse(&url)
+                && let Some((_, st)) = parsed.query_pairs().find(|(k, _)| k == "state")
+                && let Ok(sealed) = state.crypto.encrypt(&format!("login:{st}"))
+            {
+                let sec = if state.cfg.is_https() { "; Secure" } else { "" };
+                resp = resp.with_cookie(format!(
+                    "shale_oauth_bind={sealed}; HttpOnly; Path=/api/auth; SameSite=Lax; Max-Age=600{sec}"
+                ));
+            }
+            resp
+        }
         Err(e) => login_err_redirect(dash, &e.to_string()),
     }
 }
 
 async fn handle_login_callback(state: &AppState, req: &HttpReq, provider: &str) -> HttpResp {
     let dash = state.cfg.public_dashboard_url.trim_end_matches('/');
+    let clear_bind = format!(
+        "shale_oauth_bind=; HttpOnly; Path=/api/auth; SameSite=Lax; Max-Age=0{}",
+        if state.cfg.is_https() { "; Secure" } else { "" }
+    );
     if let Some(err) = req.query.get("error") {
-        return login_err_redirect(dash, err);
+        return login_err_redirect(dash, err).with_cookie(clear_bind);
     }
     let (Some(code), Some(st)) = (req.query.get("code"), req.query.get("state")) else {
-        return login_err_redirect(dash, "Missing OAuth code or state");
+        return login_err_redirect(dash, "Missing OAuth code or state").with_cookie(clear_bind);
     };
+    let cookie_hdr = req.headers.get("cookie").map(String::as_str);
+    let bound_ok = extract_cookie(cookie_hdr, "shale_oauth_bind")
+        .and_then(|c| state.crypto.decrypt(c).ok())
+        .is_some_and(|plain| plain == format!("login:{st}"));
+    if !bound_ok {
+        return login_err_redirect(dash, "OAuth sign-in session expired or mismatched — please retry").with_cookie(clear_bind);
+    }
     match finish_login_oauth(&state.cfg, &state.store, provider, code, st).await {
         Ok((email, name, sub)) => match issue_session_redirect(state, &email, name.as_deref(), provider, &sub, dash).await {
-            Ok(r) => r,
-            Err(e) => login_err_redirect(dash, &e.to_string()),
+            Ok(r) => r.with_cookie(clear_bind),
+            Err(e) => login_err_redirect(dash, &e.to_string()).with_cookie(clear_bind),
         },
-        Err(e) => login_err_redirect(dash, &e.to_string()),
+        Err(e) => login_err_redirect(dash, &e.to_string()).with_cookie(clear_bind),
     }
 }
 
@@ -556,7 +600,12 @@ async fn handle_conn_start(state: &AppState, me: &Me, provider: &str) -> HttpRes
     }
 }
 
-async fn handle_conn_callback(state: &AppState, req: &HttpReq, provider: &str) -> HttpResp {
+async fn handle_conn_callback(
+    state: &AppState,
+    req: &HttpReq,
+    provider: &str,
+    expected_ws_id: Option<&str>,
+) -> HttpResp {
     let dash = state.cfg.public_dashboard_url.trim_end_matches('/');
     if let Some(err) = req.query.get("error") {
         return conn_err_redirect(dash, err);
@@ -564,7 +613,17 @@ async fn handle_conn_callback(state: &AppState, req: &HttpReq, provider: &str) -
     let (Some(code), Some(st)) = (req.query.get("code"), req.query.get("state")) else {
         return conn_err_redirect(dash, "Missing OAuth code or state");
     };
-    match finish_connection_oauth(&state.cfg, &state.store, &state.crypto, provider, code, st).await {
+    match finish_connection_oauth(
+        &state.cfg,
+        &state.store,
+        &state.crypto,
+        provider,
+        code,
+        st,
+        expected_ws_id,
+    )
+    .await
+    {
         Ok(_) => HttpResp::redirect(&format!("{dash}/connections")),
         Err(e) => conn_err_redirect(dash, &e.to_string()),
     }
@@ -1021,7 +1080,7 @@ async fn write_http(
         _ => "Internal Server Error",
     };
     let mut head = format!(
-        "HTTP/1.1 {} {reason}\r\nContent-Length: {}\r\nConnection: close\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n",
+        "HTTP/1.1 {} {reason}\r\nContent-Length: {}\r\nConnection: close\r\nCache-Control: no-store\r\nX-Content-Type-Options: nosniff\r\nX-Frame-Options: DENY\r\nReferrer-Policy: no-referrer\r\n",
         resp.status,
         resp.body.len()
     );

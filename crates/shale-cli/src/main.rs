@@ -95,6 +95,7 @@ async fn run_cloud(
     engine_url: Option<String>,
     local: bool,
 ) -> shale_types::Result<()> {
+    let default_host = if local { "127.0.0.1" } else { "0.0.0.0" };
     let resolved_addr = if addr == "0.0.0.0:8787" {
         std::env::var("CLOUD_ADDR")
             .ok()
@@ -103,9 +104,9 @@ async fn run_cloud(
                 std::env::var("PORT")
                     .ok()
                     .filter(|p| !p.trim().is_empty())
-                    .map(|p| format!("0.0.0.0:{p}"))
+                    .map(|p| format!("{default_host}:{p}"))
             })
-            .unwrap_or_else(|| addr.to_string())
+            .unwrap_or_else(|| format!("{default_host}:8787"))
     } else {
         addr.to_string()
     };

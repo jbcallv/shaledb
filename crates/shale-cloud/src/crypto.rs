@@ -164,6 +164,7 @@ fn load_or_init_local_key(path: &Path) -> Result<[u8; 32]> {
     if let Ok(raw) = fs::read_to_string(path)
         && let Ok(k) = decode_32(&raw)
     {
+        ensure_key_perms(path);
         return Ok(k);
     }
     if let Some(p) = path.parent() {
@@ -173,9 +174,38 @@ fn load_or_init_local_key(path: &Path) -> Result<[u8; 32]> {
     SystemRandom::new()
         .fill(&mut k)
         .map_err(|_| ShaleError::Engine("rng failure".into()))?;
-    fs::write(path, hex_bytes(&k))?;
+    write_secret_file(path, &hex_bytes(&k))?;
     Ok(k)
 }
+
+#[cfg(unix)]
+fn write_secret_file(path: &Path, content: &str) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(true)
+        .mode(0o600)
+        .open(path)?;
+    f.write_all(content.as_bytes())?;
+    Ok(())
+}
+
+#[cfg(not(unix))]
+fn write_secret_file(path: &Path, content: &str) -> Result<()> {
+    fs::write(path, content)?;
+    Ok(())
+}
+
+#[cfg(unix)]
+fn ensure_key_perms(path: &Path) {
+    use std::os::unix::fs::PermissionsExt;
+    let _ = fs::set_permissions(path, fs::Permissions::from_mode(0o600));
+}
+
+#[cfg(not(unix))]
+fn ensure_key_perms(_path: &Path) {}
 
 fn hex_bytes(bytes: &[u8]) -> String {
     bytes.iter().map(|b| format!("{b:02x}")).collect()

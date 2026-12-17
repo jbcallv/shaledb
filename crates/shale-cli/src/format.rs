@@ -65,6 +65,18 @@ fn render_json(batches: &[RecordBatch]) -> Result<String> {
     serde_json::to_string_pretty(&rows).map_err(|e| ShaleError::Engine(e.to_string()))
 }
 
+fn sanitize_csv_formula(s: &str) -> String {
+    let trimmed = s.trim_start_matches([' ', '\t', '\r']);
+    let dangerous = s.starts_with(['\t', '\r'])
+        || trimmed.starts_with(['=', '+', '@'])
+        || (trimmed.starts_with('-') && trimmed.parse::<f64>().is_err());
+    if dangerous {
+        format!("'{s}")
+    } else {
+        s.to_string()
+    }
+}
+
 fn render_csv(batches: &[RecordBatch]) -> Result<String> {
     let Some(first) = batches.first() else { return Ok(String::new()) };
     let mut lines = Vec::new();
@@ -76,7 +88,7 @@ fn render_csv(batches: &[RecordBatch]) -> Result<String> {
             let vals: Vec<String> = (0..batch.num_columns())
                 .map(|c| match cell_to_json(batch, c, r) {
                     JsonVal::Null => String::new(),
-                    JsonVal::String(s) => format!("\"{}\"", s.replace('"', "\"\"")),
+                    JsonVal::String(s) => format!("\"{}\"", sanitize_csv_formula(&s).replace('"', "\"\"")),
                     other => other.to_string(),
                 })
                 .collect();

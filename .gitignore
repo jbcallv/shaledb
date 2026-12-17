@@ -2,7 +2,6 @@
 .shale_cache/
 .DS_Store
 .env
-Cargo.lock
 dashboard/node_modules/
 dashboard/.svelte-kit/
 dashboard/build/

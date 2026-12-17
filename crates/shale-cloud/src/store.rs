@@ -15,19 +15,245 @@ use std::sync::Mutex;
 const STATE_TABLE: TableDefinition<&str, &str> = TableDefinition::new("cloud_state");
 
 #[derive(Debug, Default, Serialize, Deserialize)]
+struct StoredWorkspace {
+    id: String,
+    name: String,
+    plan: String,
+    #[serde(default)]
+    stripe_customer_id: Option<String>,
+    #[serde(default)]
+    stripe_subscription_id: Option<String>,
+    #[serde(default)]
+    current_period_end: Option<String>,
+    #[serde(default)]
+    cancel_at_period_end: bool,
+    #[serde(default)]
+    s3_external_id: String,
+}
+
+impl From<&Workspace> for StoredWorkspace {
+    fn from(w: &Workspace) -> Self {
+        Self {
+            id: w.id.clone(),
+            name: w.name.clone(),
+            plan: w.plan.clone(),
+            stripe_customer_id: w.stripe_customer_id.clone(),
+            stripe_subscription_id: w.stripe_subscription_id.clone(),
+            current_period_end: w.current_period_end.clone(),
+            cancel_at_period_end: w.cancel_at_period_end,
+            s3_external_id: w.s3_external_id.clone(),
+        }
+    }
+}
+
+impl From<StoredWorkspace> for Workspace {
+    fn from(w: StoredWorkspace) -> Self {
+        Self {
+            id: w.id,
+            name: w.name,
+            plan: w.plan,
+            stripe_customer_id: w.stripe_customer_id,
+            stripe_subscription_id: w.stripe_subscription_id,
+            current_period_end: w.current_period_end,
+            cancel_at_period_end: w.cancel_at_period_end,
+            s3_external_id: w.s3_external_id,
+        }
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct StoredConnection {
+    id: String,
+    provider: String,
+    status: String,
+    account_label: String,
+    created_at: String,
+    #[serde(default)]
+    workspace_id: String,
+    #[serde(default)]
+    refresh_token_enc: Option<String>,
+    #[serde(default)]
+    access_token_enc: Option<String>,
+    #[serde(default)]
+    expires_at: Option<String>,
+    #[serde(default)]
+    role_arn: Option<String>,
+    #[serde(default)]
+    region: Option<String>,
+}
+
+impl From<&Connection> for StoredConnection {
+    fn from(c: &Connection) -> Self {
+        Self {
+            id: c.id.clone(),
+            provider: c.provider.clone(),
+            status: c.status.clone(),
+            account_label: c.account_label.clone(),
+            created_at: c.created_at.clone(),
+            workspace_id: c.workspace_id.clone(),
+            refresh_token_enc: c.refresh_token_enc.clone(),
+            access_token_enc: c.access_token_enc.clone(),
+            expires_at: c.expires_at.clone(),
+            role_arn: c.role_arn.clone(),
+            region: c.region.clone(),
+        }
+    }
+}
+
+impl From<StoredConnection> for Connection {
+    fn from(c: StoredConnection) -> Self {
+        Self {
+            id: c.id,
+            provider: c.provider,
+            status: c.status,
+            account_label: c.account_label,
+            created_at: c.created_at,
+            workspace_id: c.workspace_id,
+            refresh_token_enc: c.refresh_token_enc,
+            access_token_enc: c.access_token_enc,
+            expires_at: c.expires_at,
+            role_arn: c.role_arn,
+            region: c.region,
+        }
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct StoredDestination {
+    id: String,
+    kind: String,
+    label: String,
+    saved_query_id: String,
+    saved_query_name: String,
+    mode: String,
+    schedule: String,
+    #[serde(default)]
+    last_run_at: Option<String>,
+    #[serde(default)]
+    last_result: Option<String>,
+    status: String,
+    #[serde(default)]
+    connection_string_enc: String,
+    #[serde(default)]
+    table_name: String,
+}
+
+impl From<&Destination> for StoredDestination {
+    fn from(d: &Destination) -> Self {
+        Self {
+            id: d.id.clone(),
+            kind: d.kind.clone(),
+            label: d.label.clone(),
+            saved_query_id: d.saved_query_id.clone(),
+            saved_query_name: d.saved_query_name.clone(),
+            mode: d.mode.clone(),
+            schedule: d.schedule.clone(),
+            last_run_at: d.last_run_at.clone(),
+            last_result: d.last_result.clone(),
+            status: d.status.clone(),
+            connection_string_enc: d.connection_string_enc.clone(),
+            table_name: d.table_name.clone(),
+        }
+    }
+}
+
+impl From<StoredDestination> for Destination {
+    fn from(d: StoredDestination) -> Self {
+        Self {
+            id: d.id,
+            kind: d.kind,
+            label: d.label,
+            saved_query_id: d.saved_query_id,
+            saved_query_name: d.saved_query_name,
+            mode: d.mode,
+            schedule: d.schedule,
+            last_run_at: d.last_run_at,
+            last_result: d.last_result,
+            status: d.status,
+            connection_string_enc: d.connection_string_enc,
+            table_name: d.table_name,
+        }
+    }
+}
+
+#[derive(Debug, Default, Serialize, Deserialize)]
+struct StoredData {
+    #[serde(default)]
+    users: HashMap<String, User>,
+    #[serde(default)]
+    workspaces: HashMap<String, StoredWorkspace>,
+    #[serde(default)]
+    memberships: HashMap<String, String>,
+    #[serde(default)]
+    sessions: HashMap<String, Session>,
+    #[serde(default)]
+    magic_links: HashMap<String, MagicLink>,
+    #[serde(default)]
+    oauth_states: HashMap<String, OAuthState>,
+    #[serde(default)]
+    connections: Vec<StoredConnection>,
+    #[serde(default)]
+    sources: Vec<(String, Source)>,
+    #[serde(default)]
+    saved_queries: Vec<(String, SavedQuery)>,
+    #[serde(default)]
+    quarantine: Vec<(String, QuarantineItem)>,
+    #[serde(default)]
+    destinations: Vec<(String, StoredDestination)>,
+    #[serde(default)]
+    usage: Vec<(String, String, i64, String)>,
+}
+
+#[derive(Debug, Default)]
 struct LocalData {
     users: HashMap<String, User>,
     workspaces: HashMap<String, Workspace>,
-    memberships: HashMap<String, String>, // user_id -> workspace_id
+    memberships: HashMap<String, String>,
     sessions: HashMap<String, Session>,
     magic_links: HashMap<String, MagicLink>,
     oauth_states: HashMap<String, OAuthState>,
     connections: Vec<Connection>,
-    sources: Vec<(String, Source)>, // (ws_id, Source)
+    sources: Vec<(String, Source)>,
     saved_queries: Vec<(String, SavedQuery)>,
     quarantine: Vec<(String, QuarantineItem)>,
     destinations: Vec<(String, Destination)>,
-    usage: Vec<(String, String, i64, String)>, // (ws_id, kind, count, at)
+    usage: Vec<(String, String, i64, String)>,
+}
+
+impl LocalData {
+    fn to_stored(&self) -> StoredData {
+        StoredData {
+            users: self.users.clone(),
+            workspaces: self.workspaces.iter().map(|(k, v)| (k.clone(), v.into())).collect(),
+            memberships: self.memberships.clone(),
+            sessions: self.sessions.clone(),
+            magic_links: self.magic_links.clone(),
+            oauth_states: self.oauth_states.clone(),
+            connections: self.connections.iter().map(Into::into).collect(),
+            sources: self.sources.clone(),
+            saved_queries: self.saved_queries.clone(),
+            quarantine: self.quarantine.clone(),
+            destinations: self.destinations.iter().map(|(w, d)| (w.clone(), d.into())).collect(),
+            usage: self.usage.clone(),
+        }
+    }
+
+    fn from_stored(s: StoredData) -> Self {
+        Self {
+            users: s.users,
+            workspaces: s.workspaces.into_iter().map(|(k, v)| (k, v.into())).collect(),
+            memberships: s.memberships,
+            sessions: s.sessions,
+            magic_links: s.magic_links,
+            oauth_states: s.oauth_states,
+            connections: s.connections.into_iter().map(Into::into).collect(),
+            sources: s.sources,
+            saved_queries: s.saved_queries,
+            quarantine: s.quarantine,
+            destinations: s.destinations.into_iter().map(|(w, d)| (w, d.into())).collect(),
+            usage: s.usage,
+        }
+    }
 }
 
 pub struct LocalStore {
@@ -45,10 +271,14 @@ impl LocalStore {
             let txn = db.begin_write().map_err(|e| ShaleError::Cache(e.to_string()))?;
             let loaded = {
                 let tbl = txn.open_table(STATE_TABLE).map_err(|e| ShaleError::Cache(e.to_string()))?;
-                tbl.get("root")
-                    .map_err(|e| ShaleError::Cache(e.to_string()))?
-                    .and_then(|g| serde_json::from_str::<LocalData>(g.value()).ok())
-                    .unwrap_or_default()
+                match tbl.get("root").map_err(|e| ShaleError::Cache(e.to_string()))? {
+                    Some(g) => {
+                        let stored: StoredData = serde_json::from_str(g.value())
+                            .map_err(|e| ShaleError::Cache(format!("corrupt local store: {e}")))?;
+                        LocalData::from_stored(stored)
+                    }
+                    None => LocalData::default(),
+                }
             };
             txn.commit().map_err(|e| ShaleError::Cache(e.to_string()))?;
             loaded
@@ -89,7 +319,7 @@ impl LocalStore {
     }
 
     fn persist(&self, data: &LocalData) -> Result<()> {
-        let json = serde_json::to_string(data).map_err(|e| ShaleError::Cache(e.to_string()))?;
+        let json = serde_json::to_string(&data.to_stored()).map_err(|e| ShaleError::Cache(e.to_string()))?;
         let txn = self.db.begin_write().map_err(|e| ShaleError::Cache(e.to_string()))?;
         {
             let mut tbl = txn.open_table(STATE_TABLE).map_err(|e| ShaleError::Cache(e.to_string()))?;

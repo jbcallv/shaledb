@@ -27,14 +27,6 @@ jobs:
             os: ubuntu-24.04-arm
             archive: shaledb-linux-aarch64.tar.gz
             bin: shale
-          - target: aarch64-apple-darwin
-            os: macos-latest
-            archive: shaledb-darwin-arm64.tar.gz
-            bin: shale
-          - target: x86_64-apple-darwin
-            os: macos-latest
-            archive: shaledb-darwin-x86_64.tar.gz
-            bin: shale
           - target: x86_64-pc-windows-msvc
             os: windows-latest
             archive: shaledb-windows-x86_64.zip
@@ -66,6 +58,36 @@ jobs:
         with:
           name: ${{ matrix.archive }}
           path: ${{ matrix.archive }}
+
+  # Single macos-14 runner builds both Apple architectures to reduce runner-pool starvation.
+  binaries-macos:
+    runs-on: macos-14
+    steps:
+      - uses: actions/checkout@v4
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+      - uses: Swatinem/rust-cache@v2
+      - name: Build and package macOS binaries
+        shell: bash
+        run: |
+          mkdir -p dist
+          for pair in "aarch64-apple-darwin:shaledb-darwin-arm64.tar.gz" "x86_64-apple-darwin:shaledb-darwin-x86_64.tar.gz"; do
+            target="${pair%%:*}"
+            archive="${pair##*:}"
+            cargo build --release --target "$target" --bin shale
+            cp "target/$target/release/shale" dist/shale
+            tar -C dist -czf "$archive" shale
+            rm -f dist/shale
+          done
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shaledb-darwin-arm64.tar.gz
+          path: shaledb-darwin-arm64.tar.gz
+      - uses: actions/upload-artifact@v4
+        with:
+          name: shaledb-darwin-x86_64.tar.gz
+          path: shaledb-darwin-x86_64.tar.gz
 
   docker-arch:
     strategy:
@@ -140,13 +162,13 @@ jobs:
         run: |
           if [[ -n "${TWINE_PASSWORD:-}" ]]; then
             python -m pip install --upgrade twine
-            python -m twine upload python/dist/*
+            python -m twine upload --skip-existing python/dist/*
           else
             echo "PYPI_API_TOKEN not set; skipping PyPI upload"
           fi
 
   publish-release:
-    needs: [binaries, docker, python-package]
+    needs: [binaries, binaries-macos, docker, python-package]
     if: startsWith(github.ref, 'refs/tags/v')
     runs-on: ubuntu-latest
     steps:

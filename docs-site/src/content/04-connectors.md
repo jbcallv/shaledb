@@ -1,16 +1,16 @@
 ---
-title: Connectors & Storage
+title: Connectors and storage
 slug: connectors
-section: Connectors & Storage
+section: Connectors and storage
 order: 4
 description: Query local spreadsheets, PDFs, DOCX, PPTX, images, Google Drive, Dropbox, HTTP, and Postgres.
 ---
 
-# Connectors & Storage
+# Connectors and storage
 
 ShaleDB discovers and reads sources natively without upfront ETL.
 
-## Local Files, Directories & Globs
+## Local files, directories and globs
 
 Pass either a bare directory path (recursively walks all subfolders) or any standard filesystem glob inside `source("...")`:
 
@@ -23,13 +23,13 @@ FROM source("./logs/*.jsonl")
 
 Supported formats: `.xlsx`, `.xls` (including HTML-disguised `.xls` exports), `.ods`, `.csv`, `.tsv`, `.json`, `.jsonl`, `.pdf`, `.docx`, `.pptx`, `.txt`, `.md`, `.log`, `.png`, `.jpg`, `.jpeg`, `.webp`, `.tiff`, `.bmp`.
 
-## PDFs, Word & PowerPoint
+## PDFs, Word and PowerPoint
 
 * **`.pdf`:** Extracts both a clean `(page: INT, line: INT, text: STRING)` sheet via `pdf-extract` and 2D `(x, y)` coordinate-clustered tables (`pdf_table_p{n}`) via `lopdf` (automatically filtering unmapped CID glyph streams).
 * **`.docx`:** Extracts paragraphs (`document`: `line, text`) and every Word `<w:tbl>` (`table_1`, `table_2`, ...).
 * **`.pptx`:** Extracts slide text (`slides`: `slide, line, text`).
 
-## Images, Screenshots & Receipts
+## Images, screenshots and receipts
 
 Every image decodes in pure Rust via `image` into a queryable table with zero external dependencies:
 
@@ -42,7 +42,7 @@ ORDER BY img.file ASC
 
 If `tesseract` is on `PATH` or `SHALE_OCR=vision` with `SHALE_LLM_KEY` is set, the `text` column automatically populates with OCR output.
 
-## Cloud Connectors (`gdrive://`, `dropbox://`, `s3://`, `gs://`, `onedrive://`, `sharepoint://`, `https://`)
+## Cloud connectors (`gdrive://`, `dropbox://`, `s3://`, `gs://`, `onedrive://`, `sharepoint://`, `https://`)
 
 Remote files sync incrementally into `.shale_cache/remote/` using `ETag` / `md5Checksum` / `content_hash`:
 
@@ -75,7 +75,7 @@ FROM source("https://example.com/q4_report.csv")
 EXTRACT { region: STRING, revenue: CURRENCY }
 ```
 
-## Live PostgreSQL Federation
+## Live PostgreSQL federation
 
 Query live PostgreSQL tables or custom SQL via pure-Rust `tokio-postgres` (`?table=...` or `?query=...`) and join them directly with local files:
 
@@ -95,7 +95,7 @@ JOIN pg ON FUZZY_MATCH(inv.bill_to, pg.vendor_name, 0.85)
 AGGREGATE SUM(inv.amount) AS total_spend BY pg.vendor_name, pg.tier
 ```
 
-## Destination Sinks (`INTO postgres | parquet | csv`)
+## Destination sinks (`INTO postgres | parquet | csv`)
 
 ShaleDB can also act as a zero-boilerplate ingestion compiler, streaming verified rows straight into PostgreSQL via `COPY ... FROM STDIN (FORMAT csv)` inside a transaction (`CREATE TABLE IF NOT EXISTS`), or atomically writing Apache Parquet and CSV:
 

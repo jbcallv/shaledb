@@ -1,28 +1,28 @@
 ---
-title: Installation & Setup
+title: Installation and setup
 slug: installation
-section: Getting Started
+section: Getting started
 order: 2
 description: Build ShaleDB from source, install optional OCR, and configure environment variables.
 ---
 
-# Installation & Setup
+# Installation and setup
 
 ShaleDB compiles to a single native binary (`shale`) with zero Python or JVM runtime dependencies across Linux, macOS, and Windows.
 
-## 1. Quick Install (Prebuilt Binary, Python, or Docker)
+## 1. Quick install (prebuilt binary, Python, or Docker)
 
 * **Python wrapper:** `pip install shaledb` (auto-downloads the matching prebuilt `shale` release binary on first run, and exposes both `shale` CLI and `import shaledb`)
 * **Prebuilt binaries:** Download macOS (`arm64`/`x86_64`), Linux (`x86_64`/`aarch64`), or Windows (`x86_64`) archives from [GitHub Releases](https://github.com/jbcallv/shaledb/releases)
 * **Docker:** `docker run --rm -v "$PWD:/work:ro" ghcr.io/jbcallv/shaledb query 'FROM source("/work/*.xlsx") EXTRACT *'`
 
-## 2. Prerequisites (Building from Source)
+## 2. Prerequisites (building from source)
 
 * **Rust toolchain** (`1.88+`, edition `2024`)
 * Optional: **Tesseract OCR** (`brew install tesseract` / `apt install tesseract-ocr`) if you want offline OCR text extraction on raster images
 * Optional: **Node.js 20+** if running the local SvelteKit Web Dashboard (`dashboard/`)
 
-## 3. Build from Source
+## 3. Build from source
 
 ```zsh
 git clone https://github.com/jbcallv/shaledb
@@ -39,7 +39,7 @@ cargo test --workspace
 ./target/release/shale --help
 ```
 
-## 4. CLI Subcommands
+## 4. CLI subcommands
 
 ```zsh
 # Cluster any directory or glob by template signature and inferred columns
@@ -66,7 +66,7 @@ cargo test --workspace
 ./target/release/shale mcp
 ```
 
-## 5. `.shql` Syntax Highlighting (VS Code / Cursor)
+## 5. `.shql` syntax highlighting (VS Code / Cursor)
 
 Install the **ShaleQL (`.shql`)** extension from the VS Code Marketplace or symlink locally:
 
@@ -83,7 +83,7 @@ cd editors/vscode-shaleql
 npx @vscode/vsce package
 ```
 
-## 5. Environment Variables
+## 6. Environment variables
 
 | Variable | Purpose | Default |
 | :--- | :--- | :--- |

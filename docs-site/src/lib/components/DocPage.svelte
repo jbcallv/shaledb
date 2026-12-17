@@ -28,11 +28,11 @@
 </nav>
 
 <style>
-  .eyebrow { margin: 0 0 14px; font-family: var(--mono); font-size: 12px; letter-spacing: 0.12em; text-transform: uppercase; color: var(--accent); }
+  .eyebrow { margin: 0 0 8px; font-size: 14px; color: var(--dim); }
   .pager { margin-top: 56px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
-  .card { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border); background: var(--surface); border-radius: 14px; padding: 18px 20px; color: var(--text); font-weight: 600; }
-  .card:hover { border-color: rgba(240, 163, 94, 0.5); color: var(--text); }
-  .card span { font-size: 12px; font-weight: 500; color: var(--dim); font-family: var(--mono); }
+  .card { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border); background: var(--surface); border-radius: 8px; padding: 16px 18px; color: var(--text); font-weight: 500; text-decoration: none; transition: border-color 0.15s; }
+  .card:hover { border-color: var(--border-strong); color: var(--text); }
+  .card span { font-size: 13px; font-weight: 400; color: var(--dim); }
   .r { text-align: right; grid-column: 2; }
   @media (max-width: 560px) { .pager { grid-template-columns: 1fr; } .r { grid-column: auto; } }
 </style>

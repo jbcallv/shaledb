@@ -1,7 +1,7 @@
 ---
 title: Introduction
 slug: introduction
-section: Getting Started
+section: Getting started
 order: 1
 description: Zero-ETL Rust query and verification engine for spreadsheets, PDFs, receipts, and PostgreSQL.
 ---
@@ -17,7 +17,7 @@ Traditional databases require clean, normalized schemas upfront. LLM extraction 
 3. **Fixed-Point Verification (`MODE STRICT`):** Runs cell type contracts and scaled integer `TotalCheck` conservation proofs (`SUM(line_items) == TOTAL` within `$0.005`).
 4. **Sharded Arrow IPC + Compacted Parquet + DataFusion 56:** Cold ingest runs in parallel via `rayon`, caches per-file Arrow IPC shards for incremental delta updates, and compacts results into ZSTD-compressed Parquet for sub-2ms SQL execution.
 
-## Measured Performance
+## Measured performance
 
 | Workload | Cold | Warm |
 | :--- | :--- | :--- |
@@ -26,7 +26,7 @@ Traditional databases require clean, normalized schemas upfront. LLM extraction 
 | **710 real EUSES corporate `.xls` files (`MODE SEMANTIC`)** | `784 ms` | **`9 ms`** |
 | **626 SROIE receipt scans (`4961×7016` JPEG `dHash`)** | `1.69 s` | **`8 ms`** |
 
-## Quick Example
+## Quick example
 
 ```sql
 FROM source("./invoices/*.xlsx") AS inv

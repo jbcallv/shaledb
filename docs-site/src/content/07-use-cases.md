@@ -1,14 +1,14 @@
 ---
-title: Real-World Use Cases
+title: Real-world use cases
 slug: use-cases
-section: Real-World Use Cases
+section: Real-world use cases
 order: 7
 description: Production query patterns for consulting reconciliation, M&A due diligence, receipt deduplication, and hybrid data lakes.
 ---
 
-# Real-World Use Cases
+# Real-world use cases
 
-## 1. Consulting Invoice & Timesheet Reconciliation
+## 1. Consulting invoice and timesheet reconciliation
 
 Reconcile multi-banner vendor invoices (splitting `DATES: start - end`, extracting `BILL TO` vertically, verifying `TOTAL`) against weekly consultant timesheets and resume PDFs:
 
@@ -34,7 +34,7 @@ AGGREGATE SUM(inv.amount) AS total_billed, SUM(ts.weekly_total) AS logged_hours
 ORDER BY inv.start_date ASC
 ```
 
-## 2. PE / M&A Financial Due Diligence (Heterogeneous Lakes)
+## 2. PE / M&A financial due diligence (heterogeneous lakes)
 
 Scan hundreds of inconsistent corporate `.xls`/`.xlsx` exports (such as the EUSES financial corpus) in `MODE SEMANTIC`—skipping cover sheets and unrelated layouts while keeping only verified numeric matches:
 
@@ -50,7 +50,7 @@ ORDER BY total_public_cost DESC
 LIMIT 20
 ```
 
-## 3. Receipt & Screenshot Deduplication at Scale
+## 3. Receipt and screenshot deduplication at scale
 
 Compute 64-bit perceptual `dHash` across hundreds of thousands of scanned receipts or screenshots at `$0` API cost, then detect near-duplicates (`HAMMING_DIST <= 8`):
 
@@ -65,7 +65,7 @@ EXTRACT { file_a: STRING, file_b: STRING }
 ```
 *(Or filter directly against a reference `dhash` using `WHERE HAMMING_DIST(img.dhash, "00000c0c0e0c0800") <= 10`.)*
 
-## 4. Supply Chain & Vendor Audit with Live Postgres
+## 4. Supply chain and vendor audit with live Postgres
 
 Join messy carrier rate spreadsheets directly against your production `vendors` table in Postgres using `FUZZY_MATCH`:
 
@@ -86,7 +86,7 @@ WHERE carriers.rate > approved.contract_cap
 EXTRACT { carrier: STRING, lane: STRING, rate: CURRENCY }
 ```
 
-## 5. Continuous Sync from Messy Folders to Postgres Tables
+## 5. Continuous sync from messy folders to Postgres tables
 
 Compile messy client spreadsheets into a clean PostgreSQL schema with `mode = "sync"`—extracting `notes` for filtering and `TotalCheck` verification while persisting only `(bill_to, start_date, end_date, amount, _provenance)`. Re-running after no files changed completes in milliseconds and skips writing:
 

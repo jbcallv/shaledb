@@ -1,18 +1,18 @@
 ---
-title: VPC & On-Prem Security
+title: VPC and on-prem security
 slug: vpc-security
-section: Deployment & API
+section: Deployment and API
 order: 8
 description: Self-hosted VPC/on-prem deployment, read-only connectors, zero data egress, and verification audit guarantees.
 ---
 
-# Self-Hosted VPC & On-Prem Security
+# Self-hosted VPC and on-prem security
 
 **Your files never leave your environment.**
 
 ShaleDB compiles into a single native binary (`shale`) with zero external model calls in the query path, zero telemetry, and zero file uploads to external SaaS APIs. Deploy inside your AWS/GCP/Azure VPC, on-prem server, or an air-gapped network.
 
-## 1. Security Model at a Glance
+## 1. Security model at a glance
 
 | Control | Guarantee |
 | :--- | :--- |
@@ -23,7 +23,7 @@ ShaleDB compiles into a single native binary (`shale`) with zero external model 
 | **SSRF & Traversal Guards** | Hosted `INTO postgres(...)` blocks private/loopback/link-local targets; cloud URIs reject `..` traversal segments; SQL identifiers pass strict quoting validation. |
 | **Deterministic Audit Trail** | Every extracted row can emit `_provenance` (`source_uri`, `sheet`, exact `R:C` cell, `content_hash`) and `TotalCheck` verifies `SUM(line_items) == TOTAL` before writing rows. |
 
-## 2. Quick VPC Deployment
+## 2. Quick VPC deployment
 
 ### CLI / Python
 
@@ -32,7 +32,7 @@ pip install shaledb
 shale query 'FROM source("/mnt/finance-share/**/*.xlsx") MODE QUARANTINE EXTRACT *'
 ```
 
-### Read-Only Docker Container
+### Read-only Docker container
 
 ```zsh
 docker run --rm -v /mnt/finance:/data/src:ro -v shale_cache:/cache \
@@ -41,7 +41,7 @@ docker run --rm -v /mnt/finance:/data/src:ro -v shale_cache:/cache \
   'FROM source("/data/src/**/*.xlsx") MODE STRICT EXTRACT { vendor: STRING, amount: CURRENCY } WITH PROVENANCE'
 ```
 
-## 3. Enterprise Connector Scopes (Read-Only)
+## 3. Enterprise connector scopes (read-only)
 
 | Source | URI Scheme | Minimum Scope |
 | :--- | :--- | :--- |

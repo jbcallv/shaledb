@@ -1,12 +1,12 @@
 ---
-title: HTTP API & MCP Server
+title: HTTP API and MCP server
 slug: api
-section: Deployment & API
+section: Deployment and API
 order: 5
 description: Embed ShaleDB behind web apps, backend services, and AI agents over HTTP JSON or stdio MCP.
 ---
 
-# HTTP API & MCP Server
+# HTTP API and MCP server
 
 Start the persistent server to keep the `redb` catalog and DataFusion runtime warm:
 
@@ -73,7 +73,7 @@ Optional fields on `/inspect`, `/schemas`, `/verify`, and `/query`:
 > [!TIP]
 > Want a UI for connecting Drive/Dropbox/S3/GCS, browsing quarantine, and scheduling Postgres syncs? Open [dashboard.shaledb.com](https://dashboard.shaledb.com) or run `shale cloud --local` against `dashboard/`.
 
-## TypeScript / Backend API Client
+## TypeScript / backend API client
 
 ```ts
 export async function queryShale(query: string) {
@@ -90,7 +90,7 @@ export async function queryShale(query: string) {
 
 Set `SHALE_ENGINE_TOKEN` to require `Authorization: Bearer <token>` on `/connectors`, `/inspect`, `/schemas`, `/verify`, and `/query`. (`GET /health` remains open for container healthchecks.)
 
-## Stdio MCP Server (For AI Agents)
+## Stdio MCP server (for AI agents)
 
 Add `shale mcp` to Claude Desktop, Cursor, or any MCP client to expose five read-oriented tools (`shale_query`, `shale_schemas`, `shale_inspect`, `shale_verify`, `shale_connectors`):
 

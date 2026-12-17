@@ -16,8 +16,12 @@
 Query messy spreadsheets, multi-page PDFs, Word docs, PowerPoint decks, CSV/JSON exports, and cloud folders (`s3://`, `sharepoint://`, `onedrive://`, `gdrive://`, `dropbox://`, `gs://`) directly with **ShaleQL** — zero ETL project, zero custom parsers, and **\$0 LLM cost**.
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/jbcallv/shaledb/main/docs/assets/demo.gif" alt="ShaleDB strict verification, quarantine isolation, and 2ms sync" width="100%" />
+  <a href="https://github.com/jbcallv/shaledb/blob/main/media/demos/exec_walkthrough_1080p.mp4">
+    <img src="https://raw.githubusercontent.com/jbcallv/shaledb/main/docs/assets/readme_hero.gif" alt="ShaleDB: one query over three mismatched partner spreadsheets returns verified rows with cell provenance and quarantines the file whose totals do not add up" width="100%" />
+  </a>
 </p>
+
+<p align="center"><sub>One query over three partner loss runs in different layouts: verified rows, the bad file quarantined, every number traced to its cell. <a href="https://github.com/jbcallv/shaledb/blob/main/media/demos/exec_walkthrough_1080p.mp4">Watch the full 2-minute walkthrough</a>.</sub></p>
 
 ## Install
 

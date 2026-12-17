@@ -13,12 +13,22 @@ use std::path::Path;
 use std::process::Command;
 use zip::ZipArchive;
 
+const MAX_PDF_BYTES: u64 = 100 * 1024 * 1024;
+const MAX_PDF_PAGES: usize = 1_000;
+const MAX_IMAGE_PIXELS: u64 = 40_000_000;
+
 pub fn read_pdf(source: &SourceFile) -> Result<Vec<RawSheet>> {
+    if fs::metadata(&source.path)?.len() > MAX_PDF_BYTES {
+        return Err(ShaleError::Connector(format!("pdf exceeds {MAX_PDF_BYTES} bytes limit")));
+    }
     let bytes = fs::read(&source.path)?;
     let mut sheets = extract_spatial_tables(&bytes, &source.path.display().to_string(), &source.content_hash);
 
     let pages = pdf_extract::extract_text_from_mem_by_pages(&bytes)
         .map_err(|e| ShaleError::Connector(format!("pdf read failed: {e}")))?;
+    if pages.len() > MAX_PDF_PAGES {
+        return Err(ShaleError::Connector(format!("pdf exceeds page limit ({MAX_PDF_PAGES})")));
+    }
 
     let mut rows = vec![vec![
         RawCell::Str("page".into()),
@@ -140,6 +150,13 @@ pub fn read_text(source: &SourceFile) -> Result<Vec<RawSheet>> {
 }
 
 pub fn read_image(source: &SourceFile) -> Result<Vec<RawSheet>> {
+    let (w, h) = image::image_dimensions(&source.path)
+        .map_err(|e| ShaleError::Connector(format!("image header: {e}")))?;
+    if u64::from(w).saturating_mul(u64::from(h)) > MAX_IMAGE_PIXELS {
+        return Err(ShaleError::Connector(format!(
+            "image dimensions {w}x{h} exceed pixel limit ({MAX_IMAGE_PIXELS})"
+        )));
+    }
     let img = image::open(&source.path).map_err(|e| ShaleError::Connector(format!("image decode: {e}")))?;
     let width = img.width() as i64;
     let height = img.height() as i64;

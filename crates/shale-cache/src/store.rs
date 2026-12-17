@@ -3,6 +3,7 @@ use datafusion::arrow::ipc::reader::FileReader as IpcReader;
 use datafusion::arrow::ipc::writer::FileWriter as IpcWriter;
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::parquet::arrow::ArrowWriter;
+use datafusion::parquet::basic::Compression;
 use datafusion::parquet::file::properties::WriterProperties;
 use redb::{Database, ReadableDatabase, ReadableTable, TableDefinition};
 use shale_synthesizer::ExtractionPlan;
@@ -10,37 +11,47 @@ use shale_types::{Result, ShaleError};
 use std::collections::HashMap;
 use std::fs::{self, File};
 use std::path::{Path, PathBuf};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const FILE_INDEX: TableDefinition<&str, &[u8]> = TableDefinition::new("file_index_bin");
 const PLANS: TableDefinition<&str, &str> = TableDefinition::new("plans");
 const SINKS: TableDefinition<&str, &str> = TableDefinition::new("sinks");
-const ENGINE_CACHE_VERSION: &str = "v0.4.0";
+const ENGINE_CACHE_VERSION: &str = "v0.5.0";
+
+fn unique_tmp(dest: &Path) -> PathBuf {
+    static TMP_SEQ: AtomicU64 = AtomicU64::new(0);
+    let seq = TMP_SEQ.fetch_add(1, Ordering::Relaxed);
+    PathBuf::from(format!("{}.{}.{}.tmp", dest.display(), std::process::id(), seq))
+}
 
 #[derive(Debug, Clone)]
 pub struct CachedFileMeta {
     pub size_bytes: u64,
     pub mtime_nanos: u128,
+    pub ctime_nanos: i64,
     pub content_hash: String,
 }
 
 impl CachedFileMeta {
-    fn encode(&self) -> Option<[u8; 56]> {
+    fn encode(&self) -> Option<[u8; 64]> {
         let hash_bytes = hex_to_32(&self.content_hash)?;
-        let mut buf = [0u8; 56];
+        let mut buf = [0u8; 64];
         buf[..8].copy_from_slice(&self.size_bytes.to_le_bytes());
         buf[8..24].copy_from_slice(&self.mtime_nanos.to_le_bytes());
-        buf[24..56].copy_from_slice(&hash_bytes);
+        buf[24..32].copy_from_slice(&self.ctime_nanos.to_le_bytes());
+        buf[32..64].copy_from_slice(&hash_bytes);
         Some(buf)
     }
 
     fn decode(buf: &[u8]) -> Option<Self> {
-        if buf.len() != 56 {
+        if buf.len() != 64 {
             return None;
         }
         let size_bytes = u64::from_le_bytes(buf[..8].try_into().ok()?);
         let mtime_nanos = u128::from_le_bytes(buf[8..24].try_into().ok()?);
-        let content_hash = bytes_to_hex(&buf[24..56]);
-        Some(Self { size_bytes, mtime_nanos, content_hash })
+        let ctime_nanos = i64::from_le_bytes(buf[24..32].try_into().ok()?);
+        let content_hash = bytes_to_hex(&buf[32..64]);
+        Some(Self { size_bytes, mtime_nanos, ctime_nanos, content_hash })
     }
 }
 
@@ -85,20 +96,16 @@ impl ShaleCache {
         let root = root.as_ref().to_path_buf();
         fs::create_dir_all(root.join("parquet"))?;
         fs::create_dir_all(root.join("shards"))?;
-        let db = match Database::create(root.join("catalog.redb")) {
-            Ok(db) => {
-                let write_txn = db.begin_write().map_err(|e| ShaleError::Cache(e.to_string()))?;
-                {
-                    let _ = write_txn.open_table(FILE_INDEX).map_err(|e| ShaleError::Cache(e.to_string()))?;
-                    let _ = write_txn.open_table(PLANS).map_err(|e| ShaleError::Cache(e.to_string()))?;
-                    let _ = write_txn.open_table(SINKS).map_err(|e| ShaleError::Cache(e.to_string()))?;
-                }
-                write_txn.commit().map_err(|e| ShaleError::Cache(e.to_string()))?;
-                Some(db)
-            }
-            Err(_) => None,
-        };
-        Ok(Self { root, db })
+        let db = Database::create(root.join("catalog.redb"))
+            .map_err(|e| ShaleError::Cache(format!("open catalog: {e}")))?;
+        let write_txn = db.begin_write().map_err(|e| ShaleError::Cache(e.to_string()))?;
+        {
+            let _ = write_txn.open_table(FILE_INDEX).map_err(|e| ShaleError::Cache(e.to_string()))?;
+            let _ = write_txn.open_table(PLANS).map_err(|e| ShaleError::Cache(e.to_string()))?;
+            let _ = write_txn.open_table(SINKS).map_err(|e| ShaleError::Cache(e.to_string()))?;
+        }
+        write_txn.commit().map_err(|e| ShaleError::Cache(e.to_string()))?;
+        Ok(Self { root, db: Some(db) })
     }
 
     pub fn plan_key(template_id: &str, schema_sig: &str) -> String {
@@ -219,7 +226,7 @@ impl ShaleCache {
         if let Some(parent) = path.parent() {
             fs::create_dir_all(parent)?;
         }
-        let tmp = PathBuf::from(format!("{}.tmp", path.display()));
+        let tmp = unique_tmp(&path);
         let file = File::create(&tmp)?;
         let mut writer = IpcWriter::try_new(file, &first.schema())
             .map_err(|e| ShaleError::Cache(e.to_string()))?;
@@ -249,9 +256,11 @@ impl ShaleCache {
 
     pub fn begin_parquet_stream(&self, key: &str, schema: SchemaRef) -> Result<StreamingParquetWriter> {
         let dest = self.root.join("parquet").join(format!("{key}.parquet"));
-        let tmp = self.root.join("parquet").join(format!("{key}.parquet.tmp"));
+        let tmp = unique_tmp(&dest);
         let file = File::create(&tmp)?;
-        let props = WriterProperties::builder().build();
+        let props = WriterProperties::builder()
+            .set_compression(Compression::ZSTD(Default::default()))
+            .build();
         let writer = ArrowWriter::try_new(file, schema, Some(props))
             .map_err(|e| ShaleError::Cache(e.to_string()))?;
         Ok(StreamingParquetWriter { writer, tmp, dest, rows_written: 0 })

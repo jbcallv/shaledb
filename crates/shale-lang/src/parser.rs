@@ -10,7 +10,17 @@ const CLAUSE_KEYWORDS: &[&str] = &[
     "WITH", "INTO",
 ];
 
+const MAX_QUERY_BYTES: usize = 64 * 1024;
+const MAX_EXPR_TOKENS: usize = 512;
+const MAX_EXPR_DEPTH: usize = 32;
+
 pub fn parse_query(input: &str) -> Result<QueryAst> {
+    if input.len() > MAX_QUERY_BYTES {
+        return Err(ShaleError::Syntax {
+            pos: 0,
+            msg: format!("query exceeds maximum size ({MAX_QUERY_BYTES} bytes)"),
+        });
+    }
     let tokens = tokenize(input)?;
     let mut p = Parser { tokens, idx: 0 };
     let ast = p.parse_body(true)?;
@@ -321,9 +331,21 @@ impl Parser {
                 }
             }
             let tok = self.next().unwrap();
+            if parts.len() >= MAX_EXPR_TOKENS {
+                return Err(ShaleError::Syntax {
+                    pos: tok.pos,
+                    msg: format!("expression exceeds maximum complexity ({MAX_EXPR_TOKENS} tokens)"),
+                });
+            }
             match &tok.kind {
                 TokenKind::Symbol('(') => {
                     depth += 1;
+                    if depth > MAX_EXPR_DEPTH {
+                        return Err(ShaleError::Syntax {
+                            pos: tok.pos,
+                            msg: format!("expression exceeds maximum nesting depth ({MAX_EXPR_DEPTH})"),
+                        });
+                    }
                     parts.push("(".into());
                 }
                 TokenKind::Symbol(')') => {
@@ -331,7 +353,20 @@ impl Parser {
                     parts.push(")".into());
                 }
                 TokenKind::Str(s) => parts.push(format!("'{}'", s.replace('\'', "''"))),
-                TokenKind::Ident(s) | TokenKind::Number(s) | TokenKind::Op(s) => parts.push(s.clone()),
+                TokenKind::QuotedIdent(s) => parts.push(format!("\"{}\"", s.replace('"', "\"\""))),
+                TokenKind::Ident(s) => {
+                    if s.eq_ignore_ascii_case("SELECT")
+                        || s.eq_ignore_ascii_case("GENERATE_SERIES")
+                        || s.eq_ignore_ascii_case("RANGE")
+                    {
+                        return Err(ShaleError::Syntax {
+                            pos: tok.pos,
+                            msg: format!("'{s}' is not permitted inside filter or join expressions"),
+                        });
+                    }
+                    parts.push(s.clone());
+                }
+                TokenKind::Number(s) | TokenKind::Op(s) => parts.push(s.clone()),
                 TokenKind::Symbol(c) => parts.push(c.to_string()),
             }
         }
@@ -394,7 +429,7 @@ impl Parser {
     fn expect_str(&mut self) -> Result<String> {
         let tok = self.next().ok_or_else(|| self.err_here("expected string"))?;
         match tok.kind {
-            TokenKind::Str(s) => Ok(s),
+            TokenKind::Str(s) | TokenKind::QuotedIdent(s) => Ok(s),
             _ => Err(ShaleError::Syntax { pos: tok.pos, msg: "expected string literal".into() }),
         }
     }

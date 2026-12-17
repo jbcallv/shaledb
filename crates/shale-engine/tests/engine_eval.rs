@@ -507,3 +507,52 @@ async fn extract_star_multi_sheet_returns_result_sets_and_semantic_explains_skip
         res_sem.verifications
     );
 }
+
+#[tokio::test]
+async fn hostile_inputs_corrupt_pdf_short_semantic_tokens_and_strict_sheets() {
+    let dir = tempdir().unwrap();
+    let mix = dir.path().join("mix");
+    fs::create_dir_all(&mix).unwrap();
+    fs::write(mix.join("valid.csv"), "dept,amount\nHR Onboarding,$100.00\nPayroll,$200.00\n").unwrap();
+    fs::write(mix.join("corrupt.pdf"), b"%PDF-1.4\nnot-a-valid-xref-trailer-junk\x00\xff").unwrap();
+
+    let engine = ShaleEngine::new(dir.path().join("cache")).unwrap();
+
+    // Quarantine isolates corrupt PDF while keeping valid CSV rows and 2-char SEMANTIC('HR') matches cleanly
+    let q = format!(
+        r#"FROM source("{}") MODE QUARANTINE WHERE SEMANTIC(dept, 'HR') EXTRACT {{ dept: STRING, amount: CURRENCY }}"#,
+        mix.display()
+    );
+    let res = engine.execute(&q).await.unwrap();
+    let rows: usize = res.batches.iter().map(|b| b.num_rows()).sum();
+    assert_eq!(rows, 1);
+    assert!(
+        res.quarantined.iter().any(|item| item.source_uri.contains("corrupt.pdf")),
+        "expected corrupt.pdf quarantined: {:?}",
+        res.quarantined
+    );
+
+    // Over-limit expression (>512 tokens) fails cleanly in parser without panicking
+    let bloated_pred = vec!["dept = 'HR'"; 200].join(" OR ");
+    let q_big = format!(r#"FROM source("{}") WHERE {bloated_pred} EXTRACT *"#, mix.join("valid.csv").display());
+    assert!(engine.execute(&q_big).await.is_err());
+
+    // MODE STRICT fails when a visible workbook sheet cannot map to the requested schema
+    let wb_path = dir.path().join("strict_two.xlsx");
+    let mut wb = Workbook::new();
+    let ws1 = wb.add_worksheet();
+    ws1.write_string(0, 0, "Vendor").unwrap();
+    ws1.write_string(0, 1, "Amount").unwrap();
+    ws1.write_string(1, 0, "Acme").unwrap();
+    ws1.write_number(1, 1, 10.0).unwrap();
+    let ws2 = wb.add_worksheet();
+    ws2.write_string(0, 0, "Notes").unwrap();
+    ws2.write_string(1, 0, "Just free text").unwrap();
+    wb.save(&wb_path).unwrap();
+
+    let q_strict = format!(
+        r#"FROM source("{}") MODE STRICT EXTRACT {{ vendor: STRING, amount: CURRENCY }}"#,
+        wb_path.display()
+    );
+    assert!(engine.execute(&q_strict).await.is_err(), "MODE STRICT should fail when second visible sheet fails schema");
+}

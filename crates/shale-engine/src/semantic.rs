@@ -51,15 +51,30 @@ fn build_mask(batch: &RecordBatch, predicates: &[String]) -> BooleanArray {
 }
 
 pub fn semantic_score(haystack: &str, query: &str) -> f64 {
-    let h_lower = haystack.to_ascii_lowercase();
-    let q_terms = tokenize_terms(query);
+    let clean_q = query.trim().to_lowercase();
+    if clean_q.is_empty() {
+        return 0.0;
+    }
+    let h_lower = haystack.to_lowercase();
+    let h_words: HashSet<String> = h_lower
+        .split(|c: char| !c.is_alphanumeric())
+        .filter(|w| !w.is_empty())
+        .map(str::to_string)
+        .collect();
+    let q_terms = tokenize_terms(&clean_q);
     if q_terms.is_empty() {
-        return 1.0;
+        return if h_lower.contains(&clean_q) { 1.0 } else { 0.0 };
     }
 
     let term_hits = q_terms
         .iter()
-        .filter(|t| h_lower.contains(t.as_str()))
+        .filter(|t| {
+            if t.len() <= 2 {
+                h_words.contains(t.as_str())
+            } else {
+                h_words.contains(t.as_str()) || h_lower.contains(t.as_str())
+            }
+        })
         .count() as f64;
     let token_score = term_hits / q_terms.len() as f64;
     if token_score > 0.0 {
@@ -76,9 +91,9 @@ pub fn semantic_score(haystack: &str, query: &str) -> f64 {
 }
 
 fn tokenize_terms(s: &str) -> Vec<String> {
-    s.split(|c: char| !c.is_ascii_alphanumeric())
-        .map(str::to_ascii_lowercase)
-        .filter(|t| t.len() >= 3 && !matches!(t.as_str(), "the" | "and" | "for" | "with" | "about" | "mentions"))
+    s.split(|c: char| !c.is_alphanumeric())
+        .map(str::to_lowercase)
+        .filter(|t| !t.is_empty() && !matches!(t.as_str(), "the" | "and" | "for" | "with" | "about" | "mentions"))
         .collect()
 }
 

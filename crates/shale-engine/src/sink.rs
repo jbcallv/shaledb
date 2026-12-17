@@ -1,4 +1,5 @@
 use bytes::Bytes;
+use datafusion::arrow::array::{ArrayRef, LargeStringArray, StringArray, StringViewArray};
 use datafusion::arrow::csv::WriterBuilder as CsvWriterBuilder;
 use datafusion::arrow::datatypes::{DataType as ArrowType, SchemaRef};
 use datafusion::arrow::ipc::writer::FileWriter as IpcWriter;
@@ -10,6 +11,7 @@ use shale_cache::ShaleCache;
 use shale_connectors::{write_postgres_csv, PgColType, PgColumn, PgWriteMode};
 use shale_lang::{IntoSink, SinkKind, SinkMode};
 use shale_types::{Result, ShaleError};
+use std::borrow::Cow;
 use std::fs::{self, File, OpenOptions};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -81,7 +83,8 @@ pub async fn execute_sink(
         cache.put_sink_state(&sink_key, &sig)?;
     }
 
-    Ok((written.max(row_count), false))
+    let _ = row_count;
+    Ok((written, false))
 }
 
 fn local_target_ready(sink: &IntoSink) -> bool {
@@ -145,6 +148,69 @@ fn write_parquet_sink(
     Ok(written)
 }
 
+fn sanitize_csv_str(s: &str) -> Cow<'_, str> {
+    let trimmed = s.trim_start_matches([' ', '\t', '\r']);
+    let dangerous = s.starts_with(['\t', '\r'])
+        || trimmed.starts_with(['=', '+', '@'])
+        || (trimmed.starts_with('-') && trimmed.parse::<f64>().is_err());
+    if dangerous {
+        Cow::Owned(format!("'{s}"))
+    } else {
+        Cow::Borrowed(s)
+    }
+}
+
+fn sanitize_csv_batches(batches: &[RecordBatch]) -> Result<Vec<RecordBatch>> {
+    let mut out = Vec::with_capacity(batches.len());
+    for batch in batches {
+        let mut cols: Vec<ArrayRef> = Vec::with_capacity(batch.num_columns());
+        let mut changed = false;
+        for col in batch.columns() {
+            match col.data_type() {
+                ArrowType::Utf8 => {
+                    let arr = col.as_any().downcast_ref::<StringArray>().unwrap();
+                    let rebuilt: StringArray = arr.iter().map(|opt| opt.map(sanitize_csv_str)).collect();
+                    cols.push(Arc::new(rebuilt));
+                    changed = true;
+                }
+                ArrowType::Utf8View => {
+                    let arr = col.as_any().downcast_ref::<StringViewArray>().unwrap();
+                    let rebuilt: StringArray = arr.iter().map(|opt| opt.map(sanitize_csv_str)).collect();
+                    cols.push(Arc::new(rebuilt));
+                    changed = true;
+                }
+                ArrowType::LargeUtf8 => {
+                    let arr = col.as_any().downcast_ref::<LargeStringArray>().unwrap();
+                    let rebuilt: LargeStringArray = arr.iter().map(|opt| opt.map(sanitize_csv_str)).collect();
+                    cols.push(Arc::new(rebuilt));
+                    changed = true;
+                }
+                _ => cols.push(Arc::clone(col)),
+            }
+        }
+        if !changed {
+            out.push(batch.clone());
+        } else {
+            let fields: Vec<_> = batch
+                .schema()
+                .fields()
+                .iter()
+                .enumerate()
+                .map(|(i, f)| {
+                    if *f.data_type() == ArrowType::Utf8View {
+                        Arc::new(f.as_ref().clone().with_data_type(ArrowType::Utf8))
+                    } else {
+                        Arc::clone(&batch.schema().fields()[i])
+                    }
+                })
+                .collect();
+            let sch = Arc::new(datafusion::arrow::datatypes::Schema::new(fields));
+            out.push(RecordBatch::try_new(sch, cols).map_err(|e| ShaleError::Engine(e.to_string()))?);
+        }
+    }
+    Ok(out)
+}
+
 fn write_csv_sink(
     path: &Path,
     schema: &SchemaRef,
@@ -155,15 +221,16 @@ fn write_csv_sink(
         fs::create_dir_all(parent)?;
     }
 
+    let safe_batches = sanitize_csv_batches(batches)?;
     let append_existing = mode == SinkMode::Append
         && path.exists()
         && path.metadata().map(|m| m.len() > 0).unwrap_or(false);
 
-    let written: usize = batches.iter().map(RecordBatch::num_rows).sum();
+    let written: usize = safe_batches.iter().map(RecordBatch::num_rows).sum();
     if append_existing {
         let file = OpenOptions::new().append(true).open(path)?;
         let mut writer = CsvWriterBuilder::new().with_header(false).build(file);
-        for batch in batches {
+        for batch in &safe_batches {
             writer.write(batch).map_err(|e| ShaleError::Engine(e.to_string()))?;
         }
         return Ok(written);
@@ -173,11 +240,11 @@ fn write_csv_sink(
     {
         let file = File::create(&tmp)?;
         let mut writer = CsvWriterBuilder::new().with_header(true).build(file);
-        if batches.is_empty() {
+        if safe_batches.is_empty() {
             let empty = RecordBatch::new_empty(Arc::clone(schema));
             writer.write(&empty).map_err(|e| ShaleError::Engine(e.to_string()))?;
         } else {
-            for batch in batches {
+            for batch in &safe_batches {
                 writer.write(batch).map_err(|e| ShaleError::Engine(e.to_string()))?;
             }
         }

@@ -567,9 +567,15 @@ fn ensure_ext_for_mime(name: &str, mime: &str) -> String {
 }
 
 fn sanitize_filename(name: &str) -> String {
-    name.chars()
+    let clean: String = name
+        .chars()
         .map(|c| if c.is_ascii_alphanumeric() || matches!(c, '.' | '-' | '_') { c } else { '_' })
-        .collect()
+        .collect();
+    if clean.is_empty() || clean == "." || clean == ".." {
+        "_".to_string()
+    } else {
+        clean
+    }
 }
 
 fn sanitize_rel_subpath(rel: &str) -> PathBuf {

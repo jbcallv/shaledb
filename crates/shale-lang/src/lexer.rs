@@ -9,6 +9,7 @@ pub struct Token {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum TokenKind {
     Ident(String),
+    QuotedIdent(String),
     Str(String),
     Number(String),
     Symbol(char),
@@ -34,7 +35,8 @@ pub fn tokenize(input: &str) -> Result<Vec<Token>> {
         }
         if ch == '"' || ch == '\'' {
             let (s, next) = read_string(input, i, ch)?;
-            tokens.push(Token { kind: TokenKind::Str(s), pos: i });
+            let kind = if ch == '"' { TokenKind::QuotedIdent(s) } else { TokenKind::Str(s) };
+            tokens.push(Token { kind, pos: i });
             i = next;
             continue;
         }

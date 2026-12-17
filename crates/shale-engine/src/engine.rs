@@ -109,9 +109,18 @@ impl ShaleEngine {
         let mut verifications = Vec::new();
         let mut quarantined = Vec::new();
 
+        let mem_limit_mb = std::env::var("SHALE_MAX_MEM_MB")
+            .ok()
+            .and_then(|v| v.parse::<usize>().ok())
+            .filter(|&mb| mb >= 32)
+            .unwrap_or(512);
+        let rt_env = datafusion::execution::runtime_env::RuntimeEnvBuilder::new()
+            .with_memory_limit(mem_limit_mb * 1024 * 1024, 1.0)
+            .build_arc()
+            .map_err(|e| ShaleError::Engine(e.to_string()))?;
         let config = SessionConfig::new()
             .set_bool("datafusion.execution.parquet.schema_force_view_types", false);
-        let ctx = SessionContext::new_with_config(config);
+        let ctx = SessionContext::new_with_config_rt(config, rt_env);
         for udf in &self.udfs {
             ctx.register_udf(udf.clone());
         }
@@ -294,7 +303,7 @@ impl ShaleEngine {
         stats.files_scanned += sources.len();
 
         let mode_tag = mode_cache_tag(mode);
-        let schema_sig = if auto_extract { "auto_v2".into() } else { schema.signature() };
+        let schema_sig = if auto_extract { "auto_v3".into() } else { format!("v2:{}", schema.signature()) };
         let hash_pairs: Vec<(String, String)> = sources
             .iter()
             .map(|s| (s.path.display().to_string(), s.content_hash.clone()))
@@ -331,17 +340,23 @@ impl ShaleEngine {
                 .par_iter()
                 .map(|src| {
                     let uri = src.path.display().to_string();
-                    let res = self.process_file_or_shard(
-                        src,
-                        schema,
-                        &schema_sig,
-                        auto_extract,
-                        mode,
-                        &sheets_count,
-                        &template_hits,
-                        &synthesized,
-                        &shard_hits,
-                    );
+                    let attempt = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                        self.process_file_or_shard(
+                            src,
+                            schema,
+                            &schema_sig,
+                            auto_extract,
+                            mode,
+                            &sheets_count,
+                            &template_hits,
+                            &synthesized,
+                            &shard_hits,
+                        )
+                    }));
+                    let res = match attempt {
+                        Ok(r) => r,
+                        Err(_) => Err(ShaleError::Connector(format!("parser panicked reading '{uri}'"))),
+                    };
                     (uri, res)
                 })
                 .collect();
@@ -445,6 +460,7 @@ impl ShaleEngine {
                 if let Some(m) = cached.get(&p_str)
                     && m.size_bytes == e.size_bytes
                     && m.mtime_nanos == e.mtime_nanos
+                    && m.ctime_nanos == e.ctime_nanos
                 {
                     return Ok((
                         SourceFile {
@@ -459,6 +475,7 @@ impl ShaleEngine {
                 let meta = CachedFileMeta {
                     size_bytes: e.size_bytes,
                     mtime_nanos: e.mtime_nanos,
+                    ctime_nanos: e.ctime_nanos,
                     content_hash: hash.clone(),
                 };
                 Ok((
@@ -526,6 +543,9 @@ impl ShaleEngine {
             let plan = match self.resolve_plan(&sheet, &sheet_schema, &sheet_sig, template_hits, synthesized) {
                 Ok(p) => p,
                 Err(e @ ShaleError::Synthesis(_)) => {
+                    if mode == ExecutionMode::Strict {
+                        return Err(e);
+                    }
                     skip_reasons.push(format!("sheet '{}': {e}", sheet.sheet_name));
                     last_synth_err = Some(e);
                     continue;

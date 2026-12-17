@@ -5,21 +5,26 @@ use futures_util::{pin_mut, SinkExt};
 use rustls::{ClientConfig, RootCertStore};
 use shale_types::{Result, ShaleError};
 use std::sync::Arc;
+use std::time::Duration;
 use tokio_postgres::{config::ChannelBinding, types::Type, Client, Config, NoTls, Row};
 use tokio_postgres_rustls::MakeRustlsConnect;
+
+const PG_CONNECT_TIMEOUT: Duration = Duration::from_secs(10);
+const PG_QUERY_TIMEOUT: Duration = Duration::from_secs(30);
 
 pub async fn connect_postgres(dsn: &str) -> Result<Client> {
     let mut pg_cfg: Config = dsn
         .parse()
         .map_err(|e| ShaleError::Connector(format!("postgres dsn parse: {e}")))?;
+    pg_cfg.connect_timeout(PG_CONNECT_TIMEOUT);
     if pg_cfg.get_channel_binding() == ChannelBinding::Require {
         pg_cfg.channel_binding(ChannelBinding::Prefer);
     }
 
     if !should_use_tls(dsn) {
-        let (client, connection) = pg_cfg
-            .connect(NoTls)
+        let (client, connection) = tokio::time::timeout(PG_CONNECT_TIMEOUT, pg_cfg.connect(NoTls))
             .await
+            .map_err(|_| ShaleError::Connector("postgres connect timed out".into()))?
             .map_err(|e| ShaleError::Connector(format!("postgres connect: {e:?}")))?;
         tokio::spawn(async move {
             let _ = connection.await;
@@ -38,9 +43,9 @@ pub async fn connect_postgres(dsn: &str) -> Result<Client> {
         .with_no_client_auth();
     let connector = MakeRustlsConnect::new(cfg);
 
-    let (client, connection) = pg_cfg
-        .connect(connector)
+    let (client, connection) = tokio::time::timeout(PG_CONNECT_TIMEOUT, pg_cfg.connect(connector))
         .await
+        .map_err(|_| ShaleError::Connector("postgres tls connect timed out".into()))?
         .map_err(|e| ShaleError::Connector(format!("postgres tls connect: {e:?}")))?;
     tokio::spawn(async move {
         let _ = connection.await;
@@ -122,9 +127,9 @@ pub async fn read_postgres_async(source: &SourceFile) -> Result<Vec<RawSheet>> {
     let spec = parse_pg_uri(&source.path.to_string_lossy())?;
     let client = connect_postgres(&spec.conn_str).await?;
 
-    let pg_rows = client
-        .query(&spec.sql, &[])
+    let pg_rows = tokio::time::timeout(PG_QUERY_TIMEOUT, client.query(&spec.sql, &[]))
         .await
+        .map_err(|_| ShaleError::Connector("postgres query timed out".into()))?
         .map_err(|e| ShaleError::Connector(format!("postgres query: {e}")))?;
 
     let mut rows = Vec::with_capacity(pg_rows.len() + 1);
@@ -226,38 +231,42 @@ pub async fn write_postgres_csv(
 
     let client = connect_postgres(conn_str).await?;
 
-    let mut prep = format!("BEGIN; {create_sql};");
-    if mode == PgWriteMode::Replace {
-        prep.push_str(&format!(" TRUNCATE TABLE {tbl_sql};"));
-    }
-    client
-        .batch_execute(&prep)
-        .await
-        .map_err(|e| ShaleError::Connector(format!("postgres prepare: {e}")))?;
-
-    let sink = client
-        .copy_in(&copy_sql)
-        .await
-        .map_err(|e| ShaleError::Connector(format!("postgres copy_in: {e}")))?;
-    pin_mut!(sink);
-    for chunk in csv_chunks {
-        if !chunk.is_empty() {
-            sink.send(chunk)
-                .await
-                .map_err(|e| ShaleError::Connector(format!("postgres copy stream: {e}")))?;
+    tokio::time::timeout(PG_QUERY_TIMEOUT, async {
+        let mut prep = format!("BEGIN; {create_sql};");
+        if mode == PgWriteMode::Replace {
+            prep.push_str(&format!(" TRUNCATE TABLE {tbl_sql};"));
         }
-    }
-    let rows = sink
-        .finish()
-        .await
-        .map_err(|e| ShaleError::Connector(format!("postgres copy finish: {e}")))?;
+        client
+            .batch_execute(&prep)
+            .await
+            .map_err(|e| ShaleError::Connector(format!("postgres prepare: {e}")))?;
 
-    client
-        .batch_execute("COMMIT")
-        .await
-        .map_err(|e| ShaleError::Connector(format!("postgres commit: {e}")))?;
+        let sink = client
+            .copy_in(&copy_sql)
+            .await
+            .map_err(|e| ShaleError::Connector(format!("postgres copy_in: {e}")))?;
+        pin_mut!(sink);
+        for chunk in csv_chunks {
+            if !chunk.is_empty() {
+                sink.send(chunk)
+                    .await
+                    .map_err(|e| ShaleError::Connector(format!("postgres copy stream: {e}")))?;
+            }
+        }
+        let rows = sink
+            .finish()
+            .await
+            .map_err(|e| ShaleError::Connector(format!("postgres copy finish: {e}")))?;
 
-    Ok(rows as usize)
+        client
+            .batch_execute("COMMIT")
+            .await
+            .map_err(|e| ShaleError::Connector(format!("postgres commit: {e}")))?;
+
+        Ok::<usize, ShaleError>(rows as usize)
+    })
+    .await
+    .map_err(|_| ShaleError::Connector("postgres write timed out".into()))?
 }
 
 #[cfg(test)]

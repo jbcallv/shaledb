@@ -8,19 +8,22 @@ struct TextSpan {
     text: String,
 }
 
+const MAX_PDF_SPANS_PER_PAGE: usize = 50_000;
+
 pub fn extract_spatial_tables(bytes: &[u8], source_uri: &str, content_hash: &str) -> Vec<RawSheet> {
     let Ok(doc) = Document::load_mem(bytes) else { return Vec::new() };
     let mut tables = Vec::new();
 
-    for (page_num, page_id) in doc.get_pages() {
+    for (page_num, page_id) in doc.get_pages().into_iter().take(1_000) {
         let Ok(raw_content) = doc.get_page_content(page_id) else { continue };
         let Ok(content) = Content::decode(&raw_content) else { continue };
         let (spans, garbled) = collect_spans(&content);
-        if garbled > 0 && garbled * 10 >= spans.len() {
+        if spans.len() > MAX_PDF_SPANS_PER_PAGE || (garbled > 0 && garbled * 10 >= spans.len()) {
             continue;
         }
         let grid = cluster_to_grid(spans);
-        if grid.len() >= 2 && grid.iter().map(Vec::len).max().unwrap_or(0) >= 2 {
+        let max_w = grid.iter().map(Vec::len).max().unwrap_or(0);
+        if grid.len() >= 2 && (2..=512).contains(&max_w) {
             tables.push(RawSheet {
                 source_uri: source_uri.to_string(),
                 content_hash: content_hash.to_string(),

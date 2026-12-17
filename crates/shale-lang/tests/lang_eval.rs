@@ -129,4 +129,8 @@ fn parses_auto_extract_quarantine_and_from_hints() {
 
     let q3 = r#"FROM source("a.xlsx") MODE EXPLORE EXTRACT *"#;
     assert_eq!(parse_query(q3).expect("explore mode").mode, ExecutionMode::Semantic);
+
+    let q4 = r#"FROM source("a.csv") WHERE "status" <> 'void' EXTRACT { status: STRING, amount: CURRENCY }"#;
+    let plan4 = plan_query(&parse_query(q4).expect("quoted col"));
+    assert_eq!(plan4.sql_where.as_deref(), Some("\"status\" <> 'void'"));
 }

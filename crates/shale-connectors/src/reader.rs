@@ -2,11 +2,16 @@ use crate::discover::{SourceFile, SourceFormat};
 use crate::document::{read_docx, read_image, read_pdf, read_pptx, read_text};
 use crate::postgres::read_postgres_async;
 use crate::sheet::{RawCell, RawSheet};
-use calamine::{open_workbook_auto, Data, Reader};
+use calamine::{open_workbook_auto, Data, Reader, SheetVisible};
 use serde_json::Value as JsonVal;
 use shale_types::{Result, ShaleError};
 use std::collections::BTreeSet;
 use std::fs;
+
+const MAX_SHEET_CELLS: usize = 2_000_000;
+const MAX_SHEET_COLS: usize = 2_048;
+const MAX_JSON_BYTES: u64 = 64 * 1024 * 1024;
+const MAX_JSON_KEYS: usize = 1_024;
 
 pub fn read_sheets(source: &SourceFile) -> Result<Vec<RawSheet>> {
     match source.format {
@@ -29,10 +34,25 @@ pub fn read_sheets(source: &SourceFile) -> Result<Vec<RawSheet>> {
 fn read_xlsx(source: &SourceFile) -> Result<Vec<RawSheet>> {
     match open_workbook_auto(&source.path) {
         Ok(mut wb) => {
-            let names = wb.sheet_names();
-            let mut sheets = Vec::with_capacity(names.len());
-            for name in names {
+            let meta = wb.sheets_metadata().to_vec();
+            let visible_names: Vec<String> = if meta.is_empty() {
+                wb.sheet_names()
+            } else {
+                meta.into_iter()
+                    .filter(|s| s.visible == SheetVisible::Visible)
+                    .map(|s| s.name)
+                    .collect()
+            };
+            let mut sheets = Vec::with_capacity(visible_names.len());
+            for name in visible_names {
                 let range = wb.worksheet_range(&name).map_err(|e| ShaleError::Connector(e.to_string()))?;
+                if range.width() > MAX_SHEET_COLS || range.height().saturating_mul(range.width()) > MAX_SHEET_CELLS {
+                    return Err(ShaleError::Connector(format!(
+                        "sheet '{name}' exceeds decode bounds ({}x{})",
+                        range.height(),
+                        range.width()
+                    )));
+                }
                 let rows = range
                     .rows()
                     .map(|r| r.iter().map(map_calamine).collect())
@@ -150,6 +170,10 @@ fn read_csv(source: &SourceFile) -> Result<Vec<RawSheet>> {
 }
 
 fn read_json(source: &SourceFile) -> Result<Vec<RawSheet>> {
+    let meta_len = fs::metadata(&source.path)?.len();
+    if meta_len > MAX_JSON_BYTES {
+        return Err(ShaleError::Connector(format!("json file exceeds {MAX_JSON_BYTES} bytes limit")));
+    }
     let raw = fs::read_to_string(&source.path)?;
     let items: Vec<JsonVal> = match serde_json::from_str::<JsonVal>(&raw) {
         Ok(JsonVal::Array(arr)) => arr,
@@ -168,6 +192,11 @@ fn read_json(source: &SourceFile) -> Result<Vec<RawSheet>> {
         if let Some(map) = item.as_object() {
             for k in map.keys() {
                 keys.insert(k.clone());
+                if keys.len() > MAX_JSON_KEYS {
+                    return Err(ShaleError::Connector(format!(
+                        "json distinct keys exceed limit ({MAX_JSON_KEYS})"
+                    )));
+                }
             }
         }
     }

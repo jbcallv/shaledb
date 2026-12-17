@@ -23,6 +23,7 @@ pub struct FileEntry {
     pub format: SourceFormat,
     pub size_bytes: u64,
     pub mtime_nanos: u128,
+    pub ctime_nanos: i64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -48,6 +49,7 @@ pub fn discover_entries(pattern: &str) -> Result<Vec<FileEntry>> {
             format: SourceFormat::Postgres,
             size_bytes: 0,
             mtime_nanos: 0,
+            ctime_nanos: 0,
         }]);
     }
 
@@ -99,14 +101,29 @@ fn push_if_supported(path: PathBuf, files: &mut Vec<FileEntry>) -> Result<()> {
             .ok()
             .and_then(|t| t.duration_since(UNIX_EPOCH).ok())
             .map_or(0, |d| d.as_nanos());
+        let ctime_nanos = file_ctime_nanos(&meta);
         files.push(FileEntry {
             path,
             format,
             size_bytes: meta.len(),
             mtime_nanos,
+            ctime_nanos,
         });
     }
     Ok(())
+}
+
+#[cfg(unix)]
+fn file_ctime_nanos(meta: &fs::Metadata) -> i64 {
+    use std::os::unix::fs::MetadataExt;
+    meta.ctime()
+        .saturating_mul(1_000_000_000)
+        .saturating_add(meta.ctime_nsec())
+}
+
+#[cfg(not(unix))]
+fn file_ctime_nanos(_meta: &fs::Metadata) -> i64 {
+    0
 }
 
 pub fn discover_sources(pattern: &str) -> Result<Vec<SourceFile>> {

@@ -13,12 +13,31 @@
     constructor(props) {
       super(props);
       const narrow = false;
-      this.state = { feat: 0, team: 'finance', mode: 'strict', copied: false, video: false, menu: false, narrow };
+      this.state = { feat: 0, team: 'finance', mode: 'strict', install: 'pip', copied: false, video: false, menu: false, narrow, statT: 0 };
       this.cache = null;
       this.heroEl = null;
       this.globeEl = null;
       this.heroRef = (el) => { this.heroEl = el; };
       this.globeRef = (el) => { this.globeEl = el; };
+      this.statsRef = (el) => {
+        if (this.statsIo) { this.statsIo.disconnect(); this.statsIo = null; }
+        if (!el) return;
+        let reduce = false;
+        try { reduce = window.matchMedia('(prefers-reduced-motion: reduce)').matches; } catch (e) {}
+        if (reduce || !('IntersectionObserver' in window)) { this.setState({ statT: 1 }); return; }
+        this.statsIo = new IntersectionObserver((entries) => {
+          if (!entries.some((e) => e.isIntersecting) || this.statsStarted) return;
+          this.statsStarted = true;
+          const t0 = performance.now(), dur = 1600;
+          const step = (now) => {
+            const t = Math.min(1, (now - t0) / dur);
+            this.setState({ statT: t });
+            if (t < 1 && !this.dead) requestAnimationFrame(step);
+          };
+          requestAnimationFrame(step);
+        }, { threshold: 0.35 });
+        this.statsIo.observe(el);
+      };
     }
   
     componentDidMount() {
@@ -410,7 +429,7 @@
     statics() {
       if (this.cache) return this.cache;
       const tile = ([c, r, glyph, name, color], out) => ({ tr: 'translate(' + c * 80 + ' ' + r * 80 + ')', glyph, name, color, stroke: out ? 'rgba(240,163,94,.55)' : '#2A2E35' });
-      const lines = (cols, rows) => { let d = ''; for (let c = 1; c < cols; c++) d += 'M' + c * 80 + ' 0V' + rows * 80; for (let r = 1; r < rows; r++) d += 'M0 ' + r * 80 + 'H' + cols * 80; return d; };
+      const lines = (cols, rows) => { let d = ''; for (let c = 0; c <= cols; c++) d += 'M' + c * 80 + ' 0V' + rows * 80; for (let r = 0; r <= rows; r++) d += 'M0 ' + r * 80 + 'H' + cols * 80; return d; };
       const SRC = {
         xlsx: ['.xlsx', 'Excel', '#6FCF97'], csv: ['.csv', 'CSV', '#A3A9B0'], pdf: ['.pdf', 'PDF', '#E8826E'], docx: ['.docx', 'Word', '#8FB8DE'],
         jpg: ['.jpg', 'Scans', '#C9A2E8'], pptx: ['.pptx', 'PowerPoint', '#E8A06E'], gdrive: ['gdrive', 'Drive', '#9FD4B5'], s3: ['s3', 'Amazon S3', '#F0A35E'],
@@ -445,7 +464,7 @@
         ['$0', 'Token cost', 'no model calls to read, check or trace', '#0F2419', '#7FD1A0', 'rgba(127,209,160,.08)', '#ECEDEE'],
       ];
       const stats = statDefs.map(([value, label, caption, bg, on, off, txt]) => ({
-        value, label, caption, pix: this.pixel(value, 6, on, off, 64),
+        value, label, caption, on, off,
         box: 'min-height: 280px; padding: 26px; box-sizing: border-box; border-radius: 16px; background: ' + bg + '; display: flex; flex-direction: column',
         lblStyle: "font: 500 12px 'IBM Plex Mono', monospace; letter-spacing: .14em; text-transform: uppercase; color: " + (txt === '#1A1206' ? 'rgba(26,18,6,.7)' : '#A3A9B0'),
         capStyle: 'margin: 16px 0 0; font-size: 15px; line-height: 1.45; color: ' + (txt === '#1A1206' ? 'rgba(26,18,6,.8)' : '#A3A9B0'),
@@ -511,6 +530,12 @@
       ];
       const seg = (on) => "min-height: 40px; padding: 0 16px; border: 0; border-radius: 7px; cursor: pointer; font: " + (on ? 600 : 400) + " 15px 'IBM Plex Sans', sans-serif; background: " + (on ? '#1E2127' : 'transparent') + '; color: ' + (on ? '#ECEDEE' : '#80868E');
       const cm = MODES.find((m) => m.id === this.state.mode);
+      const INSTALLS = [
+        { id: 'pip', label: 'pip', cmd: 'pip install shaledb' },
+        { id: 'docker', label: 'Docker', cmd: 'docker pull ghcr.io/jbcallv/shaledb' },
+        { id: 'source', label: 'Source', cmd: 'cargo build --release --bin shale' },
+      ];
+      const curInstall = INSTALLS.find((m) => m.id === this.state.install) || INSTALLS[0];
       const PLANS = [
         { name: 'Developer', price: 'Free', per: '', blurb: 'The open-source engine on your own machine.', cta: 'Get started', href: 'https://docs.shaledb.com/docs/installation', btn: 'btn btn-s', cls: '' },
         { name: 'Shale Cloud', price: '$99', per: ' / mo, from', blurb: 'We host and run it. Connect a drive and go.', cta: 'Start Shale Cloud', href: 'https://dashboard.shaledb.com', btn: 'btn btn-p', cls: 'c2' },
@@ -528,6 +553,15 @@
         items: ROWS.filter((r) => r[i + 1] !== N).map((r) => (r[i + 1] === Y ? r[0] : r[0] + ': ' + r[i + 1])),
       }));
       const narrow = this.state.narrow;
+      const p = this.state.statT;
+      const ease = 1 - Math.pow(1 - p, 3);
+      const countTo = (v) => {
+        if (v === '1,000') return Math.round(1000 * ease).toLocaleString('en-US');
+        if (v === '10/10') return Math.round(10 * ease) + '/10';
+        if (v === '258.5') return (258.5 * ease).toFixed(1);
+        return v;
+      };
+      const stats = S.stats.map((st) => ({ ...st, pix: this.pixel(countTo(st.value), 6, st.on, st.off, 64) }));
       const A = narrow
         ? { vb: '0 0 304 446', tTable: 'translate(-360 244)', tR1: 'translate(0 34)', tR2: 'translate(0 -34)',
             p1: 'M292 89 H296 Q302 89 302 95 V377 Q302 383 296 383 H268', p2: 'M292 221 Q298 221 298 227 V343 Q298 349 292 349 H268' }
@@ -542,8 +576,8 @@
         })),
       }));
       return {
-        ...S,
-        heroRef: this.heroRef, globeRef: this.globeRef,
+        ...S, stats,
+        heroRef: this.heroRef, globeRef: this.globeRef, statsRef: this.statsRef,
         feats, isA: fi === 0, isB: fi === 1, isCw: fi === 2 && !narrow, isCn: fi === 2 && narrow, isD: fi === 3, A, B,
         featTag: FEATS[fi][2], featMeta: FEATS[fi][3],
         teams, cur: { ...t, isFin: team === 'finance', isOps: team === 'ops', isAudW: team === 'audit' && !narrow, isAudN: team === 'audit' && narrow, isAI: team === 'ai' },
@@ -553,7 +587,9 @@
         modes: MODES.map((m) => ({ ...m, on: m.id === this.state.mode, tabStyle: seg(m.id === this.state.mode), pick: () => this.setState({ mode: m.id }) })),
         modeText: cm.text, fileName: cm.file, isStrict: cm.id === 'strict', isSemantic: cm.id === 'semantic', isQuarantine: cm.id === 'quarantine',
         copyLabel: this.state.copied ? 'Copied' : 'Copy',
-        copy: () => { try { navigator.clipboard.writeText('pip install shaledb'); } catch (e) {} this.setState({ copied: true }); },
+        installs: INSTALLS.map((m) => ({ ...m, on: m.id === this.state.install, tabStyle: seg(m.id === this.state.install), pick: () => this.setState({ install: m.id, copied: false }) })),
+        installCmd: curInstall.cmd,
+        copy: () => { try { navigator.clipboard.writeText(curInstall.cmd); } catch (e) {} this.setState({ copied: true }); setTimeout(() => this.setState({ copied: false }), 1600); },
         plans: PLANS, priceRows, planCards,
         video: this.state.video, openVideo: () => this.setState({ video: true }), closeVideo: () => this.setState({ video: false }),
       };
@@ -650,7 +686,7 @@
           </button>
         {/each}
       </div>
-      <div class="panel" style="position: relative; border: 1px solid #1E2127; border-radius: 18px; overflow: hidden; background: #0B0C0F; background-image: radial-gradient(circle at center, #15181C 1px, transparent 1.3px); background-size: 20px 20px; display: flex; flex-direction: column; justify-content: center; padding: 12px 0">
+      <div class="panel feat-panel" style="position: relative; border: 1px solid #1E2127; border-radius: 18px; overflow: hidden; box-sizing: border-box; background: #0B0C0F; background-image: radial-gradient(circle at center, #15181C 1px, transparent 1.3px); background-size: 20px 20px; display: flex; flex-direction: column; justify-content: center; padding: 12px 0">
 
         <!-- A: reads any layout -->
         {#if vals.isA}
@@ -743,7 +779,6 @@
             </g>
             <rect x="488" y="68" width="112" height="32" rx="6" fill="rgba(240,163,94,.14)" stroke="#F0A35E" class="d" style="animation-delay: 1.2s"/>
             <text x="592" y="90" font-size="13.5" text-anchor="end" fill="#ECEDEE" font-family="IBM Plex Mono, monospace">712,500</text>
-            <circle cx="560" cy="84" r="4" fill="none" stroke="#F0A35E" stroke-width="1.5" class="ring-late"/>
             <g style="animation: cursor 1.2s cubic-bezier(.4,0,.2,1) both"><path d="M0 0 L0 15 L4 11.5 L7 18 L9.5 17 L6.6 10.6 L12 10.6 Z" fill="#ECEDEE" stroke="#08090B" stroke-width="1"/></g>
             <path d="M600 84 C632 84 632 298 578 298" pathLength="1" fill="none" stroke="#F0A35E" stroke-width="1.4" class="ln" style="animation-delay: 1.5s"/>
             <g class="d" style="animation-delay: 1.5s">
@@ -778,7 +813,6 @@
             </g>
             <rect x="214" y="52" width="108" height="30" rx="6" fill="rgba(240,163,94,.14)" stroke="#F0A35E" class="d" style="animation-delay: 1.2s"/>
             <text x="314" y="72" font-size="13.5" text-anchor="end" fill="#ECEDEE" font-family="IBM Plex Mono, monospace">712,500</text>
-            <circle cx="282" cy="67" r="4" fill="none" stroke="#F0A35E" stroke-width="1.5" class="ring-late"/>
             <g style="animation: cursorN 1.2s cubic-bezier(.4,0,.2,1) both"><path d="M0 0 L0 15 L4 11.5 L7 18 L9.5 17 L6.6 10.6 L12 10.6 Z" fill="#ECEDEE" stroke="#08090B" stroke-width="1"/></g>
             <path d="M322 67 C340 67 340 287 330 287" pathLength="1" fill="none" stroke="#F0A35E" stroke-width="1.4" class="ln" style="animation-delay: 1.5s"/>
             <g class="d" style="animation-delay: 1.5s">
@@ -842,7 +876,7 @@
         <canvas use:ref={vals.globeRef} aria-label="A rotating globe of 1,000 dots, one per benchmark workbook, with 10 red dots for the corrupted files linked to a held for review marker" style="position: absolute; inset: 0; width: 100%; height: 100%; display: block"></canvas>
       </div>
     </div>
-    <div class="wrap" style="margin-top: 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 16px">
+    <div class="wrap" use:ref={vals.statsRef} style="margin-top: 40px; display: grid; grid-template-columns: repeat(auto-fit, minmax(min(250px, 100%), 1fr)); gap: 16px">
       {#each vals.stats as s}
         <div class="stat" style={s.box}>
           <span style={s.lblStyle}>{s.label}</span>
@@ -923,10 +957,12 @@
         {/if}
 
         {#if vals.cur.isAI}
-          <div style="display: flex; flex-direction: column; gap: 14px; max-width: 620px">
-            <div class="d" style="align-self: flex-end; max-width: 380px; padding: 14px 18px; border-radius: 18px 18px 4px 18px; background: #ECEDEE; color: #111317; font-size: 15.5px; line-height: 1.45">What's our Commercial Auto loss ratio across partners?</div>
+          <div style="display: flex; flex-direction: column; gap: 14px; width: 100%">
+            <div class="d" style="align-self: flex-end; max-width: min(460px, 82%); padding: 14px 18px; border-radius: 18px 18px 4px 18px; background: #ECEDEE; color: #111317; font-size: 15.5px; line-height: 1.45">What's our Commercial Auto loss ratio across partners?</div>
             <div class="d mono" style="animation-delay: .6s; align-self: flex-start; display: inline-flex; gap: 10px; align-items: center; padding: 8px 12px; border-radius: 8px; border: 1px solid #2A2E35; font-size: 12.5px; color: #A3A9B0"><span style="width: 7px; height: 7px; border-radius: 50%; background: #4ADE80"></span>shale_query · MCP · 4 ms · 1 file held</div>
-            <div class="d" style="animation-delay: 1.2s; align-self: flex-start; max-width: 460px; padding: 14px 18px; border-radius: 18px 18px 18px 4px; background: #1A1D22; border: 1px solid #2A2E35; font-size: 15.5px; line-height: 1.55">64.6%. Losses of 1,208,500 on 1,870,000 premium, from <span class="mono" style="font-size: 13.5px; color: #F0A35E">apex C5</span> and <span class="mono" style="font-size: 13.5px; color: #F0A35E">beacon D3</span>. One upload was held because its total didn't match.</div>
+            <div class="d" style="animation-delay: 1.2s; align-self: flex-start; max-width: min(560px, 88%); padding: 14px 18px; border-radius: 18px 18px 18px 4px; background: #1A1D22; border: 1px solid #2A2E35; font-size: 15.5px; line-height: 1.55">64.6%. Losses of 1,208,500 on 1,870,000 premium, from <span class="mono" style="font-size: 13.5px; color: #F0A35E">apex C5</span> and <span class="mono" style="font-size: 13.5px; color: #F0A35E">beacon D3</span>. One upload was held because its total didn't match.</div>
+            <div class="d" style="animation-delay: 1.9s; align-self: flex-end; max-width: min(460px, 82%); padding: 14px 18px; border-radius: 18px 18px 4px 18px; background: #ECEDEE; color: #111317; font-size: 15.5px; line-height: 1.45">Which partner drives most of it?</div>
+            <div class="d" style="animation-delay: 2.6s; align-self: flex-start; max-width: min(560px, 88%); padding: 14px 18px; border-radius: 18px 18px 18px 4px; background: #1A1D22; border: 1px solid #2A2E35; font-size: 15.5px; line-height: 1.55">Apex. 712,500 of the 1,208,500, about 59%, from <span class="mono" style="font-size: 13.5px; color: #F0A35E">apex C5</span>.</div>
           </div>
         {/if}
 
@@ -943,8 +979,8 @@
     </div>
     <div class="only-wide" style="margin-top: 44px">
       <svg viewBox="0 0 1200 400" role="img" aria-label="Grid of sources such as Excel, CSV, PDF, Word, images, S3, Google Drive, Dropbox, SharePoint, OneDrive and Google Cloud Storage, all connected by lines to Postgres and AI agents" style="display: block; width: 100%; height: auto; font-family: 'IBM Plex Mono', monospace">
-        <rect x="0.5" y="0.5" width="1199" height="399" rx="16" fill="#08090B" stroke="#1E2127"/>
-        <path d={vals.gridW.lines} stroke="#14171B" fill="none"/>
+        <defs><radialGradient id="gfW" cx="50%" cy="50%" r="50%"><stop offset="55%" stop-color="#fff"/><stop offset="100%" stop-color="#000"/></radialGradient><mask id="gmW"><rect width="1200" height="400" fill="url(#gfW)"/></mask></defs>
+        <g mask="url(#gmW)"><path d={vals.gridW.lines} stroke="#1A1D22" fill="none"/></g>
         {#each vals.gridW.routes as r}
           <path d={r.d} fill="none" stroke="rgba(240,163,94,.28)" stroke-width="1.4"/>
           <path d={r.d} fill="none" stroke="#F6B97F" stroke-width="2.2" stroke-linecap="round" class={r.cls}/>
@@ -960,8 +996,8 @@
     </div>
     <div class="only-narrow" style="margin-top: 36px">
       <svg viewBox="0 0 400 640" role="img" aria-label="Grid of sources connected by lines to Postgres and AI agents" style="display: block; width: 100%; height: auto; font-family: 'IBM Plex Mono', monospace">
-        <rect x="0.5" y="0.5" width="399" height="639" rx="16" fill="#08090B" stroke="#1E2127"/>
-        <path d={vals.gridN.lines} stroke="#14171B" fill="none"/>
+        <defs><radialGradient id="gfN" cx="50%" cy="50%" r="50%"><stop offset="55%" stop-color="#fff"/><stop offset="100%" stop-color="#000"/></radialGradient><mask id="gmN"><rect width="400" height="640" fill="url(#gfN)"/></mask></defs>
+        <g mask="url(#gmN)"><path d={vals.gridN.lines} stroke="#1A1D22" fill="none"/></g>
         {#each vals.gridN.routes as r}
           <path d={r.d} fill="none" stroke="rgba(240,163,94,.28)" stroke-width="1.4"/>
           <path d={r.d} fill="none" stroke="#F6B97F" stroke-width="2.2" stroke-linecap="round" class={r.cls}/>
@@ -1014,20 +1050,28 @@
       <p class="h2" style="font-size: clamp(30px, 3.6vw, 46px)">Declare the table you want. Run it anywhere.</p>
       <p class="sub">Name the columns you want. Shale finds them in every file, whatever the layout, and keeps the source cell for each value.</p>
       <p style="margin: 14px 0 0; font-size: 16px; line-height: 1.6; color: #A3A9B0">The same query runs from the CLI, HTTP, Python or MCP.</p>
+      <div role="tablist" aria-label="Install" style="margin-top: 24px; display: inline-flex; gap: 4px; padding: 4px; border: 1px solid #1E2127; border-radius: 10px; background: #0E1013">
+        {#each vals.installs as m}
+          <button type="button" role="tab" aria-selected={m.on} onclick={m.pick} style={m.tabStyle}>{m.label}</button>
+        {/each}
+      </div>
       <button type="button" onclick={vals.copy} style="margin-top: 12px; display: flex; align-items: center; gap: 12px; width: 100%; max-width: 420px; min-height: 48px; padding: 0 16px; border: 1px solid #2A2E35; border-radius: 10px; background: #0E1013; font: 400 15px 'IBM Plex Mono', monospace; color: #ECEDEE; cursor: pointer; text-align: left">
-        <span style="color: #80868E">$</span><span style="flex: 1">pip install shaledb</span><span style="font-family: 'IBM Plex Sans', sans-serif; font-size: 14px; font-weight: 500; color: #F0A35E">{vals.copyLabel}</span>
+        <span style="color: #80868E">$</span><span style="flex: 1; min-width: 0; overflow-x: auto; white-space: nowrap">{vals.installCmd}</span><span style="font-family: 'IBM Plex Sans', sans-serif; font-size: 14px; font-weight: 500; color: #F0A35E">{vals.copyLabel}</span>
       </button>
     </div>
     <div style="background: #0B0D10; border: 1px solid #1E2127; border-radius: 14px; overflow: hidden">
       <div style="display: flex; justify-content: space-between; padding: 12px 20px; border-bottom: 1px solid #1E2127; font: 400 13px 'IBM Plex Mono', monospace; color: #80868E"><span>partner_losses.shql</span><span>ShaleQL</span></div>
-      <pre style="margin: 0; padding: 22px 20px; font: 400 14px/1.7 'IBM Plex Mono', monospace; color: #ECEDEE; overflow-x: auto"><span style="color: #F0A35E">FROM</span> source(<span style="color: #9FD4B5">"gdrive://Finance/Partners"</span>)
+      <pre style="margin: 0; padding: clamp(16px, 4vw, 22px) clamp(14px, 4vw, 20px); font: 400 clamp(11.5px, 3vw, 14px)/1.75 'IBM Plex Mono', monospace; color: #ECEDEE; white-space: pre-wrap; overflow-wrap: anywhere"><span style="color: #F0A35E">FROM</span> source(<span style="color: #9FD4B5">"gdrive://Finance/Partners"</span>)
 <span style="color: #F0A35E">EXTRACT</span> {'{'}
   program: <span style="color: #8FB8DE">STRING</span>,
   premium: <span style="color: #8FB8DE">CURRENCY</span>,
   losses:  <span style="color: #8FB8DE">CURRENCY</span>
 {'}'}
 <span style="color: #F0A35E">WITH PROVENANCE</span>
-<span style="color: #F0A35E">INTO</span> postgres(<span style="color: #9FD4B5">"postgres://fin-prod/reporting"</span>, table = <span style="color: #9FD4B5">"partner_losses"</span>)</pre>
+<span style="color: #F0A35E">INTO</span> postgres(
+  <span style="color: #9FD4B5">"postgres://fin-prod/reporting"</span>,
+  table = <span style="color: #9FD4B5">"partner_losses"</span>
+)</pre>
     </div>
   </section>
 

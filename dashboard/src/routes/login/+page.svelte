@@ -8,10 +8,11 @@
   let sent = $state(false);
   let error = $state('');
   const rows = [
-    ['Commercial Auto', '1,870,000', '1,208,500'],
-    ['General Liability', '960,000', '528,000'],
-    ['Cyber Liability', '840,000', '294,000'],
-    ['Inland Marine', '410,000', '143,500']
+    ['Commercial Auto', '712,500', 'apex · C5'],
+    ['Cyber Liability', '294,000', 'apex · C6'],
+    ['General Liability', '528,000', 'apex · C7'],
+    ['Commercial Auto', '496,000', 'beacon · D3'],
+    ['Inland Marine', '143,500', 'beacon · D4']
   ];
   // The backend redirects here with ?error=... when an OAuth or magic-link sign-in fails.
   const urlError = $derived($page.url.searchParams.get('error'));
@@ -74,19 +75,19 @@
 
   <aside class="preview" aria-label="Example result">
     <div class="preview-in">
-      <p class="eyebrow">Loss ratio by program</p>
+      <p class="eyebrow">Partner losses</p>
       <p class="pitch">Every number checked against its file, and traced to the cell it came from.</p>
       <div class="card result">
-        <div class="r-head"><span>loss_ratio_by_program</span><span class="ms">4 ms</span></div>
+        <div class="r-head"><span>partner_losses</span><span class="ms">4 ms</span></div>
         <table class="t">
-          <thead><tr><th scope="col">Program</th><th scope="col" class="r">Premium</th><th scope="col" class="r">Losses</th></tr></thead>
+          <thead><tr><th scope="col">Program</th><th scope="col" class="r">Losses</th><th scope="col">Source</th></tr></thead>
           <tbody>
             {#each rows as r, i}
-              <tr style="animation-delay: {0.15 + i * 0.08}s"><td>{r[0]}</td><td class="r mono dim">{r[1]}</td><td class="r mono">{r[2]}</td></tr>
+              <tr style="animation-delay: {0.15 + i * 0.08}s"><td>{r[0]}</td><td class="r mono">{r[1]}</td><td class="mono dim src">{r[2]}</td></tr>
             {/each}
           </tbody>
         </table>
-        <div class="held"><span class="dot"></span>mga_corrupt_upload.xlsx held: its rows don't add up to its total</div>
+        <div class="foot-row"><span>3 partner files</span><span>Every value traced to its cell</span></div>
       </div>
     </div>
   </aside>
@@ -117,8 +118,8 @@
   .ms { color: var(--accent); }
   .result tbody tr { animation: rowIn 0.35s ease-out both; }
   @keyframes rowIn { from { opacity: 0; transform: translateY(4px); } }
-  .held { display: flex; align-items: center; gap: 10px; padding: 12px 16px; border-top: 1px solid var(--border); background: rgba(248, 113, 113, 0.06); font-size: 13px; color: #f5b3b4; }
-  .dot { width: 7px; height: 7px; border-radius: 50%; background: #f87171; flex: none; }
+  .foot-row { display: flex; justify-content: space-between; gap: 12px; padding: 12px 16px; border-top: 1px solid var(--border); font: 400 12px var(--mono); color: var(--dim); }
+  .src { font-size: 12px; }
   @media (prefers-reduced-motion: reduce) { .result tbody tr { animation: none; } }
   @media (max-width: 900px) { .preview { display: none; } }
 </style>

@@ -104,13 +104,14 @@
     </div>
     <div class="card table-wrap">
       <table class="t q-table">
-        <thead><tr><th scope="col">File</th><th scope="col">Why it was blocked</th><th scope="col">Seen</th><th scope="col" class="r">Action</th></tr></thead>
+        <colgroup><col style="width: 32%" /><col /><col style="width: 120px" /><col style="width: 130px" /></colgroup>
+        <thead><tr><th scope="col">File</th><th scope="col">Why it was held</th><th scope="col">Seen</th><th scope="col" class="r">Action</th></tr></thead>
         <tbody>
           {#each quarantine as q}
             {@const parsed = parseReason(q.reason)}
             <tr>
               <td class="file-col">
-                <span class="mono small">{q.file}</span>
+                <span class="mono small fname" title={q.file}>{q.file}</span>
                 <span class="mono dim xs sub-uri" title={q.source_uri}>{q.source_uri}</span>
               </td>
               <td class="reason-col">
@@ -171,13 +172,18 @@
   .warn { color: var(--accent); }
   section { display: flex; flex-direction: column; gap: 12px; }
   .sec-head p { margin-top: 4px; }
-  .q-table { min-width: 620px; }
-  .d-table { min-width: 720px; }
-  .file-col { max-width: 260px; }
-  .sub-uri { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; margin-top: 2px; }
-  .reason-col { min-width: 240px; }
-  .reason-line { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-  .detail { color: var(--body); }
+  .q-table { min-width: 720px; table-layout: fixed; }
+  .q-table td { vertical-align: top; }
+  .d-table { min-width: 820px; }
+  .d-table td:first-child { overflow-wrap: anywhere; min-width: 200px; }
+  .d-table td:not(:first-child) { white-space: nowrap; }
+  .d-table td:nth-child(4) { white-space: normal; min-width: 160px; }
+  .file-col { min-width: 0; }
+  .fname, .sub-uri { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .sub-uri { margin-top: 2px; }
+  .reason-line { display: flex; align-items: flex-start; gap: 10px; min-width: 0; }
+  .reason-line :global(.pill) { flex: none; margin-top: 1px; }
+  .detail { min-width: 0; color: var(--body); line-height: 1.5; overflow-wrap: anywhere; }
   .small { font-size: 13px; }
   .xs { font-size: 12px; }
   .note { display: block; margin-top: 6px; color: var(--accent); }

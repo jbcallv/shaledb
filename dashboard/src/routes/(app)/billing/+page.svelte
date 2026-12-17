@@ -61,7 +61,7 @@
           {/if}
           {#if error}<p class="error-box">{error}</p>{/if}
         </div>
-        <ul>{#each features as f}<li><span aria-hidden="true">✓</span>{f}</li>{/each}</ul>
+        <ul>{#each features as f}<li><span aria-hidden="true"></span>{f}</li>{/each}</ul>
       </section>
 
       <section class="stack">
@@ -107,16 +107,16 @@
   .body { padding: 32px 40px 56px; display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
   .left { flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
   .right { flex: 1 1 280px; max-width: 360px; display: flex; flex-direction: column; gap: 20px; }
-  .plan { border-color: rgba(240, 163, 94, 0.45); padding: 24px; display: flex; flex-wrap: wrap; gap: 24px; justify-content: space-between; }
+  .plan { border-color: rgba(240, 163, 94, 0.35); padding: 26px; display: flex; flex-direction: column; gap: 24px; }
   .info { display: flex; flex-direction: column; gap: 10px; min-width: 240px; align-items: flex-start; }
   .info h2 { font-size: 26px; font-weight: 500; letter-spacing: -0.025em; }
   .price { font-size: 38px; font-weight: 500; letter-spacing: -0.035em; }
   .price span { font-size: 15px; font-weight: 500; color: var(--dim); letter-spacing: 0; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
   .subtle { color: var(--muted); }
-  ul { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; gap: 10px; min-width: 240px; }
-  li { display: flex; gap: 10px; font-size: 14px; color: var(--body); }
-  li span { color: var(--accent); }
+  ul { list-style: none; margin: 0; padding: 22px 0 0; border-top: 1px solid var(--border); display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 12px 24px; }
+  li { display: flex; align-items: baseline; gap: 10px; font-size: 14px; color: var(--body); }
+  li span { flex: none; width: 6px; height: 6px; background: var(--accent); transform: translateY(-2px); }
   .stack { display: flex; flex-direction: column; gap: 12px; }
   .t { min-width: 520px; }
   .usage { padding: 18px 20px; display: flex; flex-direction: column; }

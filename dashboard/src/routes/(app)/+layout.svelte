@@ -28,9 +28,6 @@
     { href: '/billing', label: 'Billing', icon: 'M3 5h18v14H3zM3 10h18' }
   ];
   const active = (href: string) => (href === '/' ? $page.url.pathname === '/' : $page.url.pathname.startsWith(href));
-  const initials = $derived(
-    (session.me?.user.name ?? session.me?.user.email ?? '?').split(/[\s@.]/).filter(Boolean).slice(0, 2).map((s) => s[0]!.toUpperCase()).join('')
-  );
   // Hosted features need a paid workspace; Billing stays reachable so they can subscribe.
   const paywalled = $derived(ready && session.me?.workspace.plan === 'none' && !$page.url.pathname.startsWith('/billing'));
 
@@ -75,9 +72,9 @@
           {/each}
         </nav>
         <div class="side-foot">
-          <a href="https://docs.shaledb.com" class="nav"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5a2 2 0 0 1 2-2h13v16H6a2 2 0 0 0-2 2zM4 19V5" /></svg>Docs ↗</a>
+          <a href="https://docs.shaledb.com" class="nav" target="_blank" rel="noopener noreferrer"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M7 3h7l5 5v13H7zM14 3v5h5M10 13h6M10 17h4" /></svg><span class="grow">Docs</span><svg class="ext" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 16L16 8M10 8h6v6" /></svg></a>
           <div class="user">
-            <span class="avatar">{initials}</span>
+            <span class="avatar" aria-hidden="true"><span></span></span>
             <span class="email">{session.me?.user.email}</span>
             <button class="out" onclick={signOut} aria-label="Sign out" title="Sign out"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M15 4h4v16h-4M10 8l-4 4 4 4M6 12h10" /></svg></button>
           </div>
@@ -99,7 +96,7 @@
           </div>
         </div>
       {:else}
-        {@render children()}
+        {#key $page.url.pathname}<div class="page-in">{@render children()}</div>{/key}
       {/if}
     </main>
   </div>
@@ -117,7 +114,7 @@
   .ws { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); font-size: 14px; font-weight: 500; }
   .plan { font-size: 11px; font-weight: 600; color: var(--accent); background: var(--warn-soft); border-radius: 999px; padding: 2px 8px; }
   nav { display: flex; flex-direction: column; gap: 2px; }
-  .nav { display: flex; align-items: center; gap: 10px; padding: 0 12px; min-height: 40px; border-radius: 8px; color: var(--muted); font-size: 15px; }
+  .nav { display: flex; align-items: center; gap: 10px; padding: 0 12px; min-height: 40px; border-radius: 8px; color: var(--muted); font-size: 15px; transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease; }
   .nav:hover { background: var(--raised); color: var(--text); }
   .nav.on { background: #14171b; color: var(--text); font-weight: 500; box-shadow: inset 2px 0 0 var(--accent); }
   .nav.on svg { color: var(--accent); }
@@ -125,7 +122,10 @@
   .count { min-width: 20px; text-align: center; font: 500 12px var(--mono); color: #f87171; background: rgba(248, 113, 113, 0.14); border-radius: 10px; padding: 1px 6px; }
   .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; }
   .user { display: flex; align-items: center; gap: 10px; padding: 10px 4px 0 12px; border-top: 1px solid var(--line); margin-top: 8px; }
-  .avatar { width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; background: #24282f; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; }
+  .avatar { width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; background: radial-gradient(circle at 50% 50%, rgba(240, 163, 94, 0.18), #14171b 70%); border: 1px solid #2a2e35; display: inline-flex; align-items: center; justify-content: center; }
+  .avatar span { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); box-shadow: 0 0 8px rgba(240, 163, 94, 0.6); }
+  .nav .ext { width: 14px; height: 14px; color: var(--dim); }
+  .page-in { display: flex; flex-direction: column; flex: 1; animation: rise 0.3s ease-out both; }
   .email { flex: 1; min-width: 0; font-size: 13px; color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
   .out { width: 36px; height: 36px; border-radius: 8px; border: 0; background: transparent; color: var(--dim); cursor: pointer; display: inline-flex; align-items: center; justify-content: center; }
   .out:hover { background: var(--raised); color: var(--text); }

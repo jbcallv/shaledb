@@ -392,7 +392,7 @@
 
 <style>
   .editor-shell { display: flex; flex-direction: column; }
-  .shale-editor { position: relative; background: var(--bg); min-height: 184px; }
+  .shale-editor { position: relative; background: #0b0c0f; min-height: 200px; border-radius: 0 0 14px 14px; }
   .layer {
     margin: 0;
     padding: 16px 18px;

@@ -53,3 +53,23 @@ table.t { width: 100%; border-collapse: separate; border-spacing: 0; }
 .sr { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 
 pre.code { margin: 0; font: 14px/1.75 var(--mono); color: #d5d8dc; white-space: pre-wrap; }
+
+/* Motion: things arrive and leave smoothly instead of popping */
+@keyframes rise { from { opacity: 0; transform: translateY(6px); } }
+@keyframes fadeIn { from { opacity: 0; } }
+@keyframes pop { from { opacity: 0; transform: translateY(8px) scale(0.98); } }
+@keyframes shimmer { from { background-position: -200px 0; } to { background-position: 200px 0; } }
+.t tbody tr { animation: rise 0.35s ease-out both; }
+.t tbody tr:nth-child(2) { animation-delay: 0.04s; } .t tbody tr:nth-child(3) { animation-delay: 0.08s; }
+.t tbody tr:nth-child(4) { animation-delay: 0.12s; } .t tbody tr:nth-child(5) { animation-delay: 0.16s; }
+.t tbody tr:nth-child(6) { animation-delay: 0.2s; } .t tbody tr:nth-child(n+7) { animation-delay: 0.24s; }
+.t tbody tr { transition: background-color 0.15s ease; }
+.t tbody tr:hover { background: rgba(255, 255, 255, 0.015); }
+.error-box, .note { animation: fadeIn 0.25s ease-out both; }
+.appear { animation: rise 0.35s ease-out both; }
+dialog[open] { animation: pop 0.22s cubic-bezier(0.2, 0.8, 0.2, 1) both; }
+dialog[open]::backdrop { animation: fadeIn 0.2s ease-out both; }
+.skel { display: block; border-radius: 8px; background: linear-gradient(90deg, #111317 0, #181b20 50%, #111317 100%) #111317; background-size: 400px 100%; animation: shimmer 1.2s linear infinite; }
+.card { transition: border-color 0.15s ease; }
+.pill { transition: background-color 0.2s ease, color 0.2s ease; }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }

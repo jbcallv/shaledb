@@ -12,6 +12,7 @@
   const toolTabs: [Tab, string][] = [['query', 'Query'], ['schemas', 'Schema Maker'], ['inspect', 'Inspect'], ['verify', 'Verify']];
 
   let sources = $state<Source[]>([]);
+  let loaded = $state(false);
   let saved = $state<SavedQuery[]>([]);
   let current = $state<SavedQuery | null>(null);
   let name = $state('untitled');
@@ -72,6 +73,8 @@
       }
     } catch (e) {
       error = (e as Error).message;
+    } finally {
+      loaded = true;
     }
   });
 
@@ -273,23 +276,26 @@
 <div class="body">
   <section class="card sources" aria-label="Sources">
     <p class="eyebrow">Sources</p>
-    {#each sources as s}
-      <button class="src" class:on={isSourceActive(s.uri)} onclick={() => insertSource(s)} title="Use this source">
+    {#if !loaded}
+      {#each [0, 1, 2, 3] as i}<span class="src-skel"><span class="skel" style="width: 26px; height: 26px"></span><span class="skel-lines"><span class="skel" style="width: {60 + i * 8}%; height: 10px"></span><span class="skel" style="width: 85%; height: 8px"></span></span></span>{/each}
+    {:else}
+    {#each sources as s, i}
+      <button class="src appear" style="animation-delay: {i * 0.04}s" class:on={isSourceActive(s.uri)} onclick={() => insertSource(s)} title="Use this source">
         <ProviderIcon provider={s.provider} size={26} />
         <span class="src-text"><span>{s.name}</span><span class="mono dim">{s.uri} · {s.file_count}</span></span>
       </button>
     {:else}
       <p class="dim small">No sources yet.</p>
     {/each}
+    {/if}
     <a href="/connections" class="small">+ Connect a source</a>
   </section>
 
   <div class="work">
     <section class="card editor" aria-label="Editor">
-      <div class="bar">
-        <div class="bar-l">
-          <input class="name mono" bind:value={name} aria-label="Query name" />
-          <div class="seg" role="tablist" aria-label="Workbench view">
+      <div class="bar top">
+        <input class="name mono" bind:value={name} aria-label="Query name" />
+        <div class="tabs" role="tablist" aria-label="Workbench view">
             {#each toolTabs as [t, label]}
               <button
                 role="tab"
@@ -299,28 +305,30 @@
                 onclick={() => { if (t !== 'query' && !toolUri) toolUri = extractFirstSource(text); toolTab = t; }}
               >{label}</button>
             {/each}
-          </div>
         </div>
-        {#if toolTab === 'query'}
-          <div class="bar-r">
-            <div class="seg" role="tablist" aria-label="Mode">
-              {#each modeLabels as [m, label]}
-                <button role="tab" aria-selected={mode === m} class:on={mode === m} title={modeHelp[m]} onclick={() => setMode(m)}>{label}</button>
-              {/each}
-            </div>
-            <button class="btn btn-ghost btn-sm" class:prov-on={hasProvenance} onclick={toggleProvenance} title="Include _provenance column showing exact file, sheet, and row">Provenance</button>
-            <button class="btn btn-ghost btn-sm" onclick={downloadShql} title="Download as runnable .shql script">.shql</button>
-            <button class="btn btn-ghost btn-sm" onclick={save} disabled={saving}>{saving ? 'Saving…' : (savedMsg || 'Save')}</button>
-            <button class="btn" onclick={run} disabled={running}>{running ? 'Running…' : 'Run'} <span class="mono kbd">⌘↵</span></button>
-          </div>
-        {/if}
       </div>
+      {#if toolTab === 'query'}
+        <div class="bar tools">
+          <div class="seg" role="radiogroup" aria-label="Mode">
+            {#each modeLabels as [m, label]}
+              <button role="radio" aria-checked={mode === m} class:on={mode === m} title={modeHelp[m]} onclick={() => setMode(m)}>{label}</button>
+            {/each}
+          </div>
+          <button type="button" class="toggle" role="switch" aria-checked={hasProvenance} onclick={toggleProvenance} title="Include a _provenance column with the exact file, sheet and cell">
+            <span class="track"><span class="knob"></span></span>Provenance
+          </button>
+          <span class="spacer"></span>
+          <button class="btn btn-ghost btn-sm" onclick={downloadShql} title="Download as a runnable .shql script">.shql</button>
+          <button class="btn btn-ghost btn-sm" onclick={save} disabled={saving}>{saving ? 'Saving…' : (savedMsg || 'Save')}</button>
+          <button class="btn btn-sm run" onclick={run} disabled={running}>{running ? 'Running…' : 'Run'} <span class="mono kbd">⌘↵</span></button>
+        </div>
+      {/if}
 
       {#if toolTab === 'query'}
         <div class="helper-strip">
-          <span class="dim xs">{modeHelp[mode]}</span>
+          <span class="dim xs help">{modeHelp[mode]}</span>
           <div class="recipes">
-            <span class="dim xs">Templates:</span>
+            <span class="dim xs">Start from</span>
             <button type="button" class="chip" onclick={() => applyRecipe('auto')}>Explore *</button>
             <button type="button" class="chip" onclick={() => applyRecipe('quarantine')}>Quarantine</button>
             <button type="button" class="chip" onclick={() => applyRecipe('agg')}>Aggregate</button>
@@ -354,7 +362,7 @@
     {/if}
 
     {#if result}
-      <section class="card results" aria-label="Results">
+      <section class="card results appear" aria-label="Results">
         <div class="bar">
           <div class="stats">
             <span>{activeRows.length} rows</span>
@@ -421,7 +429,7 @@
         </div>
       </section>
     {:else if !error}
-      <div class="card hint"><p>Pick a source, build a schema or run a query (<span class="mono">⌘↵</span>).</p><a href="https://docs.shaledb.com/docs/shaleql" class="small">ShaleQL reference ↗</a></div>
+      <div class="card hint appear"><p>Pick a source, build a schema or run a query (<span class="mono">⌘↵</span>).</p><a href="https://docs.shaledb.com/docs/shaleql" class="small">ShaleQL reference ↗</a></div>
     {/if}
   </div>
 </div>
@@ -451,8 +459,8 @@
 <style>
   .body { flex: 1; display: flex; flex-wrap: wrap; gap: 20px; padding: 32px 40px 56px; align-items: flex-start; }
   .select { width: auto; min-height: 40px; font-size: 14px; }
-  .sources { flex: 1 1 230px; max-width: 270px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
-  .src { display: flex; align-items: center; gap: 10px; text-align: left; padding: 9px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--text); cursor: pointer; font-family: var(--sans); }
+  .sources { flex: 1 1 230px; max-width: 270px; min-height: 300px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
+  .src { display: flex; align-items: center; gap: 10px; text-align: left; padding: 9px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--text); cursor: pointer; font-family: var(--sans); transition: background-color 0.15s ease, border-color 0.15s ease; }
   .src:hover { background: var(--raised); }
   .src.on { border-color: rgba(240, 163, 94, 0.4); background: rgba(240, 163, 94, 0.06); }
   .src-text { display: flex; flex-direction: column; min-width: 0; font-size: 13px; }
@@ -463,19 +471,37 @@
   .editor { overflow: visible; transition: border-color 0.15s ease; }
   .results { overflow: hidden; }
   .editor:focus-within { border-color: rgba(240, 163, 94, 0.5); }
-  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface); border-radius: 14px 14px 0 0; }
-  .helper-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 16px; border-bottom: 1px solid var(--border); background: var(--raised); }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 10px; padding: 10px 14px; border-bottom: 1px solid var(--border); background: var(--surface); }
+  .bar.top { border-radius: 14px 14px 0 0; padding: 0 14px 0 10px; min-height: 52px; gap: 12px 20px; }
+  .bar.tools { justify-content: flex-start; gap: 10px; padding: 10px 14px; }
+  .spacer { flex: 1; }
+  .tabs { display: flex; gap: 4px; align-self: stretch; }
+  .tabs button { position: relative; border: 0; background: none; padding: 0 10px; min-height: 52px; font: 500 14px var(--sans); color: var(--dim); cursor: pointer; transition: color 0.15s ease; }
+  .tabs button:hover { color: var(--text); }
+  .tabs button.on { color: var(--text); }
+  .tabs button::after { content: ''; position: absolute; left: 10px; right: 10px; bottom: -1px; height: 2px; background: var(--accent); transform: scaleX(0); transition: transform 0.2s ease; }
+  .tabs button.on::after { transform: scaleX(1); }
+  .toggle { display: inline-flex; align-items: center; gap: 9px; min-height: 34px; padding: 0 10px; border: 0; background: none; color: var(--muted); font: 500 13px var(--sans); cursor: pointer; }
+  .track { position: relative; width: 30px; height: 18px; border-radius: 9px; background: #23272e; transition: background-color 0.2s ease; }
+  .knob { position: absolute; top: 3px; left: 3px; width: 12px; height: 12px; border-radius: 50%; background: #80868e; transition: transform 0.2s ease, background-color 0.2s ease; }
+  .toggle[aria-checked='true'] { color: var(--text); }
+  .toggle[aria-checked='true'] .track { background: rgba(240, 163, 94, 0.3); }
+  .toggle[aria-checked='true'] .knob { transform: translateX(12px); background: var(--accent); }
+  .run { padding: 0 14px; }
+  .src-skel { display: flex; align-items: center; gap: 10px; padding: 9px; }
+  .skel-lines { flex: 1; display: flex; flex-direction: column; gap: 6px; }
+  .help { flex: 1 1 260px; }
+  .helper-strip { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 16px; padding: 9px 16px; border-bottom: 1px solid var(--border); background: #0b0c0f; }
   .recipes { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; }
   .chip { border: 1px solid var(--border); background: var(--surface); color: var(--muted); border-radius: 999px; padding: 2px 9px; font: 500 11px var(--sans); cursor: pointer; }
   .chip:hover { border-color: rgba(240, 163, 94, 0.5); color: var(--accent); }
-  .bar-l, .bar-r { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+  .bar-r { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
   .name { background: transparent; border: 1px solid transparent; border-radius: 7px; padding: 5px 8px; margin-left: -4px; color: var(--text); font-size: 13px; outline: none; min-width: 0; width: 170px; transition: border-color 0.12s ease, background-color 0.12s ease; }
   .name:hover { background: var(--raised); }
   .name:focus { color: var(--text); border-color: rgba(240, 163, 94, 0.45); background: var(--bg); }
   .seg { display: flex; gap: 3px; background: var(--bg); border: 1px solid var(--border); border-radius: 9px; padding: 3px; }
-  .seg button { border: 0; border-radius: 6px; padding: 0 11px; min-height: 30px; font: 500 13px var(--sans); background: transparent; color: var(--dim); cursor: pointer; white-space: nowrap; }
+  .seg button { border: 0; border-radius: 6px; padding: 0 11px; min-height: 28px; font: 500 13px var(--sans); background: transparent; color: var(--dim); cursor: pointer; white-space: nowrap; transition: background-color 0.15s ease, color 0.15s ease; }
   .seg button.on { background: var(--border); color: var(--text); }
-  .prov-on { border-color: rgba(240, 163, 94, 0.5); color: var(--accent); background: rgba(240, 163, 94, 0.08); }
   .kbd { font-size: 11px; opacity: 0.75; }
   .stats { display: flex; flex-wrap: wrap; align-items: center; gap: 14px; font-size: 13px; color: var(--muted); }
   .ok { color: var(--ok); }

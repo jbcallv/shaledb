@@ -47,9 +47,9 @@
 
 <svelte:head>
   <title>ShaleDB · Your files are already a database</title>
-  <meta name="description" content="ShaleDB turns the spreadsheets, PDFs, invoices and scanned receipts your business runs on into answers you can trust. Free for developers." />
+  <meta name="description" content="Zero-ETL Rust query and verification engine for spreadsheets, PDFs, receipts, and Postgres. Cell-level provenance and arithmetic checks with zero LLM calls." />
   <meta property="og:title" content="ShaleDB · Query the mess. Prove the numbers." />
-  <meta property="og:description" content="Turn spreadsheets, PDFs and scans into verified answers in milliseconds. No data team, no AI guessing at your numbers." />
+  <meta property="og:description" content="Query spreadsheets, PDFs, and scanned receipts directly at rest with deterministic layout synthesis and cell provenance." />
   <meta name="theme-color" content="#0A0B0D" />
   <link rel="canonical" href="https://shaledb.com/" />
   <meta property="og:url" content="https://shaledb.com/" />
@@ -98,9 +98,9 @@
         <g fill="none" stroke="#1A1D22"><path d="M0 120 C 300 90, 520 160, 820 120 S 1240 70, 1440 110" /><path d="M0 180 C 320 150, 540 220, 840 176 S 1250 130, 1440 170" /><path d="M0 250 C 340 215, 560 290, 860 240 S 1260 200, 1440 240" /><path d="M0 330 C 360 290, 580 370, 880 316 S 1270 280, 1440 320" /><path d="M0 420 C 380 375, 600 460, 900 404 S 1280 370, 1440 410" /></g>
       </svg>
       <div class="wrap hero-in">
-        <a href={GITHUB} class="pill"><span>Free for developers</span><i class="more">Open source · runs on your own machine</i> <b aria-hidden="true">→</b></a>
+        <a href={GITHUB} class="pill"><span>v0.1.2 · Apache-2.0</span><i class="more">Rust engine · local &amp; cloud</i> <b aria-hidden="true">→</b></a>
         <h1>Query the mess.<br /><span class="acc">Prove the numbers.</span></h1>
-        <p class="lede">ShaleDB turns the spreadsheets, PDFs, invoices and scanned receipts your business runs on into answers you can trust. No data team, no fragile glue scripts, and $0 in LLM tokens. Every total is checked before it reaches you.</p>
+        <p class="lede">Point ShaleDB at folders of vendor spreadsheets, PDFs, scanned receipts, and Postgres tables. Query them directly at rest in milliseconds, verify line-item totals in fixed-point math, and trace every number back to its exact cell.</p>
         <div class="ctas">
           <a href={START} class="btn">Get started free <span aria-hidden="true">→</span></a>
           <a href={BOOK} target="_blank" rel="noopener noreferrer" class="btn btn-ghost">Book a 15-min data audit</a>
@@ -120,30 +120,30 @@
     <!-- WHY -->
     <section class="sec wrap">
       <div class="head">
-        <p class="eyebrow">Why Shale</p>
-        <h2>Your most important numbers are stuck in files. Shale makes them searchable, checkable and instant.</h2>
-        <p class="sub">Today that work means a data team building pipelines, or someone pasting AI summaries into a spreadsheet and hoping they’re right. Shale does the boring part once, then proves every answer.</p>
+        <p class="eyebrow">Architecture</p>
+        <h2>Direct queries over messy operational files, verified before delivery.</h2>
+        <p class="sub">Teams usually spend weeks maintaining brittle per-vendor parsers, or pasting spreadsheets into chat tools and hoping the sums reconcile. Shale synthesizes the layout once and checks the arithmetic on every file.</p>
       </div>
-      <div class="grid4">
-        <article class="card">
+      <div class="grid4 specs">
+        <article class="spec">
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="3" y="3" width="18" height="18" rx="3" /><path d="M3 9h18M9 3v18" /></svg>
-          <h3>No setup, no data team</h3>
-          <p>Point Shale at a folder or a Drive. It learns each file’s layout once, even when every vendor formats things differently.</p>
+          <h3>Template synthesis</h3>
+          <p>Point Shale at a folder or Drive. It discovers column layouts once per template, even when every supplier formats sheets differently.</p>
         </article>
-        <article class="card">
+        <article class="spec">
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l8 3v6c0 4.5-3.4 8.2-8 9-4.6-.8-8-4.5-8-9V6z" /><path d="M8.5 12l2.5 2.5 4.5-5" /></svg>
-          <h3>Numbers you can trust</h3>
-          <p>Before anything reaches you, Shale checks that line items add up to the total, to the cent. Every answer traces back to its file and cell.</p>
+          <h3>Fixed-point verification</h3>
+          <p>Line items are reconciled against subtotals, tax lines, and grand totals in scaled integer math, with cell-level provenance on every row.</p>
         </article>
-        <article class="card">
+        <article class="spec">
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><path d="M13 2L4 14h7l-1 8 9-12h-7z" /></svg>
-          <h3>Answers in milliseconds</h3>
-          <p>Once a file is read it stays ready. Thousands of documents come back faster than you can open one of them.</p>
+          <h3>Warm Arrow &amp; Parquet cache</h3>
+          <p>First-read parsing populates a content-addressed index; repeat queries across hundreds of workbooks execute in single-digit milliseconds.</p>
         </article>
-        <article class="card">
+        <article class="spec">
           <svg class="ic" viewBox="0 0 24 24" aria-hidden="true"><rect x="5" y="11" width="14" height="10" rx="2" /><path d="M8 11V8a4 4 0 0 1 8 0v3" /></svg>
-          <h3>$0 LLM cost, fully private</h3>
-          <p>No LLM in the loop, so no API bill and the same answer every time. Shale runs on your own machines and your files never leave.</p>
+          <h3>Zero LLM runtime cost</h3>
+          <p>Deterministic extraction means no per-page token bills, no non-deterministic hallucinations, and full self-hosted execution inside your VPC.</p>
         </article>
       </div>
     </section>
@@ -152,12 +152,12 @@
     <section id="how" class="sec wrap">
       <div class="head">
         <p class="eyebrow">How it works</p>
-        <h2>Three steps from a pile of files to a clean table.</h2>
+        <h2>Three steps from raw directories to verified tables.</h2>
       </div>
       <ol class="steps">
-        <li class="card"><span class="num">01</span><h3>Connect your files</h3><p>A folder, Google Drive, Dropbox, a web link or a Postgres database. Nothing gets moved or copied first.</p></li>
-        <li class="card hot"><span class="num">02</span><h3>Shale learns and checks</h3><p>It figures out each layout, pulls out the fields you ask for and refuses anything whose totals don’t match.</p></li>
-        <li class="card"><span class="num">03</span><h3>Ask and ship</h3><p>Get answers right away, or sync clean data into Postgres, CSV, Parquet, your dashboards or your AI agents.</p></li>
+        <li class="step"><span class="num">01</span><h3>Connect files where they sit</h3><p>Local paths, Google Drive, Dropbox, Amazon S3, GCS, HTTP links, or Postgres. Nothing gets copied until you sink output.</p></li>
+        <li class="step hot"><span class="num">02</span><h3>Synthesize layout &amp; prove math</h3><p>Column headers, European decimals, and totals blocks are mapped automatically; mismatched files stop or route to quarantine.</p></li>
+        <li class="step"><span class="num">03</span><h3>Query or sync downstream</h3><p>Inspect rows interactively or stream incremental syncs straight into Postgres, CSV, Parquet, dashboards, or MCP-enabled agents.</p></li>
       </ol>
     </section>
 
@@ -196,43 +196,43 @@
     <section id="teams" class="sec wrap">
       <div class="head">
         <p class="eyebrow">Use cases</p>
-        <h2>Built for teams buried in files.</h2>
+        <h2>Built for teams buried in vendor files.</h2>
       </div>
       <div class="grid4">
-        <article class="card"><h3>Finance</h3><p>Pull every invoice, statement and expense report into one table and reconcile it without retyping a number.</p></article>
-        <article class="card"><h3>Operations</h3><p>Fifty vendors sending timesheets and POs in fifty formats. Shale reads all of them the same way.</p></article>
-        <article class="card"><h3>Audit &amp; compliance</h3><p>Every figure links back to the exact file and cell it came from, with the math already checked.</p></article>
-        <article class="card"><h3>AI teams</h3><p>Give your agents verified rows instead of raw PDFs, so they stop making numbers up.</p></article>
+        <article class="card"><h3>Finance &amp; controllers</h3><p>Consolidate invoices, bank exports, and close schedules across entities without writing custom scripts for each subsidiary.</p></article>
+        <article class="card"><h3>Supply chain &amp; ops</h3><p>Query carrier rate sheets, timesheets, and purchase orders sent in inconsistent partner templates using one uniform schema.</p></article>
+        <article class="card"><h3>Audit &amp; compliance</h3><p>Retain file, sheet, row, and column provenance on every extracted cell alongside deterministic arithmetic proof.</p></article>
+        <article class="card"><h3>Agent pipelines</h3><p>Expose verified tabular queries over MCP or HTTP instead of stuffing raw PDF text into LLM context windows.</p></article>
       </div>
     </section>
 
     <!-- BENCH -->
     <section class="sec wrap bench">
       <div class="bench-l">
-        <p class="eyebrow">Speed</p>
+        <p class="eyebrow">Measured performance</p>
         <p class="big">677<span> µs</span></p>
-        <p class="sub">to answer from a messy 5,000-row spreadsheet. That’s faster than your screen can refresh.</p>
+        <p class="sub">warm query across a 5,000-row workbook. First-read synthesis and indexing run once per file state.</p>
       </div>
       <div class="tbl">
         <table>
-          <thead><tr><th scope="col">What we tested</th><th scope="col" class="r">First read</th><th scope="col" class="r">After that</th></tr></thead>
+          <thead><tr><th scope="col">Workload</th><th scope="col" class="r">Cold read</th><th scope="col" class="r">Warm query</th></tr></thead>
           <tbody>
-            <tr><th scope="row">One messy 5,000-row spreadsheet</th><td class="r dim">n/a</td><td class="r acc">677 µs</td></tr>
-            <tr><th scope="row">200 separate spreadsheets</th><td class="r dim">n/a</td><td class="r acc">1.89 ms</td></tr>
-            <tr><th scope="row">710 real corporate spreadsheets</th><td class="r">784 ms</td><td class="r acc">9 ms</td></tr>
-            <tr><th scope="row">626 scanned store receipts</th><td class="r">1.69 s</td><td class="r acc">8 ms</td></tr>
+            <tr><th scope="row">Single 5,000-row workbook</th><td class="r dim">n/a</td><td class="r acc">677 µs</td></tr>
+            <tr><th scope="row">200 multi-sheet spreadsheets</th><td class="r dim">n/a</td><td class="r acc">1.89 ms</td></tr>
+            <tr><th scope="row">710 corporate spreadsheets (EUSES)</th><td class="r">784 ms</td><td class="r acc">9 ms</td></tr>
+            <tr><th scope="row">626 scanned store receipts (OCR)</th><td class="r">1.69 s</td><td class="r acc">8 ms</td></tr>
           </tbody>
         </table>
-        <p class="note">Apple Silicon laptop, release build. <a href="https://github.com/jbcallv/shaledb#measured-performance" target="_blank" rel="noopener noreferrer">Reproduce it from the repo.</a></p>
+        <p class="note">Apple Silicon release build, single machine. <a href="https://github.com/jbcallv/shaledb#measured-performance" target="_blank" rel="noopener noreferrer">Reproduce from benchmarks/.</a></p>
       </div>
     </section>
 
     <!-- DEVELOPERS -->
     <section id="developers" class="sec wrap dev">
       <div class="dev-l">
-        <p class="eyebrow">For developers</p>
-        <h2>SQL you already know, pointed at files.</h2>
-        <p class="sub">Declare the shape you want and how strict to be. Shale handles the rest, from the command line, an HTTP API or an MCP server for your agents.</p>
+        <p class="eyebrow">ShaleQL</p>
+        <h2>Declarative queries over messy files.</h2>
+        <p class="sub">Declare the output schema and strictness mode once. Run identical queries from the CLI, HTTP server, Python package, or MCP.</p>
         <div class="tabs" role="tablist" aria-label="Run mode">
           {#each modes as m}
             <button type="button" role="tab" aria-selected={mode === m.id} class:on={mode === m.id} onclick={() => (mode = m.id)}>{m.label}</button>
@@ -249,7 +249,7 @@
         </div>
       </div>
       <div class="code">
-        <div class="code-bar"><i></i><i></i><i></i><span>{current.file}</span></div>
+        <div class="code-bar"><span>{current.file}</span><b>ShaleQL</b></div>
         {#if mode === 'strict'}
 <pre><span class="k">FROM</span> source(<span class="s">"./invoices/**/*.xlsx"</span>)
 <span class="k">MODE</span> STRICT
@@ -259,7 +259,7 @@
   amount: <span class="t">CURRENCY</span>
 {'}'}
 <span class="k">WITH PROVENANCE</span>
-<span class="k">INTO</span> postgres(<span class="s">"postgres://ops@db/fin"</span>,
+<span class="k">INTO</span> postgres(<span class="s">"postgres://fin-prod/reporting"</span>,
               table = <span class="s">"invoices"</span>,
               mode = <span class="s">"sync"</span>)
 <span class="k">VALUES</span> (vendor, date, amount, _provenance)</pre>
@@ -337,7 +337,7 @@
         <svg class="strata" preserveAspectRatio="none" viewBox="0 0 1200 400" aria-hidden="true"><g fill="none" stroke="#1A1D22"><path d="M0 300 C 300 270, 600 330, 900 290 S 1150 260, 1200 280" /><path d="M0 340 C 320 310, 620 370, 920 330 S 1160 300, 1200 320" /><path d="M0 380 C 340 350, 640 410, 940 370 S 1170 340, 1200 360" /></g></svg>
         <Logo size={56} />
         <h2>Your files are already a database.</h2>
-        <p class="sub">Stop building pipelines for data that’s sitting right there. Ask it, check it, ship it.</p>
+        <p class="sub">Query messy folders in place, verify the math, and sync clean rows to Postgres or Parquet.</p>
         <div class="ctas">
           <a href={START} class="btn">Get started free</a>
           <a href={SALES} class="btn btn-ghost">sales@eximotech.com</a>
@@ -348,7 +348,7 @@
 
   <footer class="foot">
     <div class="wrap foot-in">
-      <div class="brand small"><Logo size={22} /> <span>shale<em>db</em></span> <small>© 2026</small></div>
+      <div class="brand small"><Logo size={22} /> <span>shale<em>db</em></span> <small>by EximoTech · Apache-2.0 · © 2026</small></div>
       <div class="flinks"><a href={DOCS}>Docs</a><a href={DASHBOARD}>Dashboard</a><a href="#pricing">Pricing</a><a href={GITHUB}>GitHub</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a><a href={SALES}>sales@eximotech.com</a></div>
     </div>
   </footer>
@@ -405,6 +405,7 @@
   .sub { font-size: 18px; color: #a3a9b0; }
 
   .grid4 { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 16px; }
+  .grid4.specs { gap: 28px 24px; }
   .vid { position: relative; border: 1px solid #1e2127; border-radius: 18px; overflow: hidden; background: #0b0e14; box-shadow: 0 40px 120px rgba(0,0,0,.45); }
   .vid video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #0b0e14; }
   .vid-play { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(10, 11, 13, 0.34); border: 0; color: #ecedee; font: 600 14px Inter, sans-serif; cursor: pointer; transition: background 0.18s; }
@@ -412,15 +413,21 @@
   .play-ring { width: 68px; height: 68px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(240, 163, 94, 0.92); color: #1a1206; box-shadow: 0 12px 36px rgba(240, 163, 94, 0.35); transition: transform 0.18s; }
   .vid-play:hover .play-ring { transform: scale(1.06); }
   .play-ring svg { width: 26px; height: 26px; fill: currentColor; margin-left: 3px; }
+  .spec { border-top: 1px solid #22262c; padding-top: 22px; display: flex; flex-direction: column; gap: 11px; }
+  .spec h3 { font-size: 18px; letter-spacing: -0.02em; }
+  .spec p { color: #a3a9b0; font-size: 14.5px; line-height: 1.6; }
   .card { background: #0e1013; border: 1px solid #1e2127; border-radius: 18px; padding: 28px; display: flex; flex-direction: column; gap: 12px; transition: border-color 0.2s; }
   .card:hover { border-color: #2e333b; }
-  .card h3 { font-size: 20px; letter-spacing: -0.02em; }
+  .card h3 { font-size: 19px; letter-spacing: -0.02em; }
   .card p { color: #a3a9b0; font-size: 15px; }
-  .ic { width: 36px; height: 36px; fill: none; stroke: #f0a35e; stroke-width: 1.5; }
+  .ic { width: 30px; height: 30px; fill: none; stroke: #f0a35e; stroke-width: 1.5; }
 
-  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
-  .num { font-family: 'JetBrains Mono', monospace; font-size: 13px; color: #f0a35e; }
-  .card.hot { border-color: rgba(240, 163, 94, 0.5); background: rgba(240, 163, 94, 0.05); }
+  .steps { list-style: none; margin: 0; padding: 0; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 28px; }
+  .step { border-top: 1px solid #24282f; padding-top: 22px; display: flex; flex-direction: column; gap: 10px; }
+  .step h3 { font-size: 19px; letter-spacing: -0.02em; }
+  .step p { color: #a3a9b0; font-size: 15px; }
+  .num { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #f0a35e; }
+  .step.hot { border-top-color: rgba(240, 163, 94, 0.75); }
 
   .bench { display: flex; flex-wrap: wrap; gap: 48px; align-items: flex-end; }
   .bench-l { flex: 1 1 340px; display: flex; flex-direction: column; gap: 16px; }
@@ -453,9 +460,9 @@
   .install code { font: inherit; overflow-x: auto; white-space: nowrap; }
   .install b { color: #f0a35e; font: 600 12px Inter, sans-serif; flex-shrink: 0; }
   .code { flex: 1.3 1 520px; min-width: 0; background: #0e1013; border: 1px solid #1e2127; border-radius: 18px; overflow: hidden; }
-  .code-bar { display: flex; align-items: center; gap: 8px; padding: 14px 18px; border-bottom: 1px solid #1e2127; }
-  .code-bar i { width: 10px; height: 10px; border-radius: 50%; background: #2a2e35; }
-  .code-bar span { margin-left: 10px; font: 12px 'JetBrains Mono', monospace; color: #80868e; }
+  .code-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 13px 18px; border-bottom: 1px solid #1e2127; }
+  .code-bar span { font: 12px 'JetBrains Mono', monospace; color: #d5d8dc; }
+  .code-bar b { font: 500 11px 'JetBrains Mono', monospace; color: #80868e; text-transform: uppercase; letter-spacing: 0.08em; }
   pre { margin: 0; padding: 24px; min-height: 300px; box-sizing: border-box; font: 14px/1.75 'JetBrains Mono', monospace; color: #d5d8dc; overflow-x: auto; }
   .k { color: #f0a35e; } .s { color: #9fd4b5; } .t { color: #8fb8de; } .c { color: #6e747c; }
   .code-foot { display: flex; flex-wrap: wrap; gap: 18px; border-top: 1px solid #1e2127; padding: 14px 24px; font-size: 12px; color: #80868e; }

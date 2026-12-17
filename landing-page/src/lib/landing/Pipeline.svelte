@@ -1,28 +1,28 @@
 <script lang="ts">
   const files = [
-    { tag: 'XLS', color: '#1F9D55', name: 'Q3 vendors FINAL (2).xlsx' },
-    { tag: 'PDF', color: '#E5484D', name: 'invoice_0412.pdf' },
-    { tag: 'DOC', color: '#3B82F6', name: 'Acme contract v4.docx' },
-    { tag: 'PPT', color: '#EA6A2A', name: 'Board deck Q3.pptx' },
-    { tag: 'CSV', color: '#7C8591', name: 'bank_export.csv' },
-    { tag: '{ }', color: '#C9971F', name: 'orders.json' },
-    { tag: 'IMG', color: '#8B5CF6', name: 'receipt_scan_88.jpg' },
-    { tag: 'DB', color: '#336791', name: 'Postgres: finance' }
+    { tag: 'XLS', color: '#1F9D55', name: 'Q1_payables_rev2.xlsx' },
+    { tag: 'PDF', color: '#E5484D', name: 'inv_2026_0412.pdf' },
+    { tag: 'DOC', color: '#3B82F6', name: 'MSA_Westfield_2026.docx' },
+    { tag: 'PPT', color: '#EA6A2A', name: 'Board_Ops_Q1.pptx' },
+    { tag: 'CSV', color: '#7C8591', name: 'settlement_export.csv' },
+    { tag: '{ }', color: '#C9971F', name: 'ap_batches.json' },
+    { tag: 'IMG', color: '#8B5CF6', name: 'receipt_scan_088.jpg' },
+    { tag: 'DB', color: '#336791', name: 'Postgres: ap_ledger' }
   ];
   const delays = [0, 0.9, 0.35, 1.5, 0.6, 1.9, 1.15, 2.2];
   const stages = [
-    ['Find your files', 'Drive · folders · DB'],
-    ['Learn each layout', 'once, not per row'],
-    ['Check the math', 'totals to the cent'],
-    ['Keep it ready', 'cached locally'],
-    ['Answer', 'in milliseconds']
+    ['Discover sources', 'Drive · folders · DB'],
+    ['Infer each layout', 'once per template'],
+    ['Check line math', 'fixed-point i128'],
+    ['Materialize cache', 'Arrow & Parquet'],
+    ['Return rows', 'with cell provenance']
   ];
   const rows = [
-    ['Acme Supply', 'Mar 4', '$12,480.00'],
-    ['Northwind Co.', 'Mar 9', '$9,312.75'],
-    ['Globex Freight', 'Mar 15', '$7,940.00'],
-    ['Initech Labs', 'Mar 22', '$11,206.25'],
-    ['Stark Metals', 'Mar 28', '$7,276.50']
+    ['Midwest Cold Chain', 'Mar 4', '$12,480.00'],
+    ['Cascade Paper Co.', 'Mar 9', '$9,312.75'],
+    ['Harbor Steel Works', 'Mar 15', '$7,940.00'],
+    ['Redwood Packaging', 'Mar 22', '$11,206.25'],
+    ['Great Lakes Freight', 'Mar 28', '$7,276.50']
   ];
   const outs = [
     { x: 820, w: 72, label: 'Postgres' },
@@ -36,8 +36,8 @@
 
 <div class="frame">
   <div class="bar">
-    <span><span class="q">Ask:</span> “What did we pay each vendor in March?”</span>
-    <span class="ok">● Totals verified</span>
+    <span class="cmd"><span class="q">$</span> FROM source("./q1-payables/*") EXTRACT &#123; vendor, date, amount &#125; WITH PROVENANCE</span>
+    <span class="ok">● TotalCheck verified</span>
   </div>
   <svg
     class="desk"
@@ -69,16 +69,15 @@
         <path d="M7 6h21l-3.5 5.5H3.5z" fill="#F0A35E" /><path d="M10 13.25h21l-3.5 5.5H6.5z" fill="#F0A35E" opacity=".62" /><path d="M7 20.5h21L24.5 26H3.5z" fill="#F0A35E" opacity=".34" />
       </g>
       <text x="532" y="108" font-size="15" font-weight="600" fill="#ECEDEE">Shale</text>
-      <text x="722" y="108" text-anchor="end" font-size="11" fill="#80868E">runs on your machine</text>
+      <text x="722" y="108" text-anchor="end" font-size="11" fill="#80868E">local engine</text>
       {#each stages as s, i}
         <rect class="stage" style="animation-delay:{i * 1.2}s" x="494" y={130 + i * 50} width="232" height="44" rx="9" fill="rgba(240,163,94,0.12)" stroke="rgba(240,163,94,0.5)" />
         <text x="510" y={157 + i * 50} font-size="14" font-weight="500" fill="#ECEDEE"><tspan fill="#F0A35E" font-size="11" font-family="JetBrains Mono, monospace">0{i + 1}</tspan>  {s[0]}</text>
       {/each}
 
       <rect x="820" y="70" width="350" height="320" rx="16" fill="#111317" stroke="#24282F" />
-      <text x="840" y="104" font-size="13" font-weight="600" fill="#ECEDEE">March vendor payments</text>
-      <rect x="1060" y="88" width="94" height="24" rx="12" fill="rgba(127,209,160,0.12)" />
-      <text x="1107" y="104" text-anchor="middle" font-size="11" font-weight="600" fill="#7FD1A0">✓ Checked</text>
+      <text x="840" y="104" font-size="13" font-weight="600" fill="#ECEDEE">March vendor payables</text>
+      <text x="1150" y="104" text-anchor="end" font-size="11" font-family="JetBrains Mono, monospace" fill="#80868E">5 rows · 1.4ms</text>
       <line x1="820" y1="124" x2="1170" y2="124" stroke="#1E2127" />
       <g font-size="11" fill="#80868E"><text x="840" y="146">Vendor</text><text x="990" y="146">Date</text><text x="1150" y="146" text-anchor="end">Amount</text></g>
       {#each rows as r, i}
@@ -138,8 +137,9 @@
 
 <style>
   .frame { border: 1px solid #1e2127; border-radius: 20px; background: #0e1013; padding: 20px; }
-  .bar { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 8px; padding: 4px 8px 12px; font-size: 13px; color: #b4b9bf; }
-  .q { color: #80868e; }
+  .bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px; padding: 4px 8px 12px; font-size: 13px; color: #b4b9bf; }
+  .cmd { font-family: 'JetBrains Mono', monospace; font-size: 12px; color: #c5c9ce; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 100%; }
+  .q { color: #f0a35e; margin-right: 4px; }
   .ok { color: #7fd1a0; font-size: 12px; }
   svg { width: 100%; height: auto; display: block; }
   .flow { stroke-dasharray: 18 420; animation: flow 2.6s linear infinite; }

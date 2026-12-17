@@ -13,7 +13,7 @@ import zipfile
 from pathlib import Path
 from typing import Any, Mapping, Sequence
 
-__version__ = "0.1.2"
+__version__ = "0.1.3"
 REPO = "jbcallv/shaledb"
 
 

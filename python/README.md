@@ -12,6 +12,7 @@
 </p>
 
 # shaledb
+<!-- mcp-name: io.github.jbcallv/shaledb -->
 
 Query messy spreadsheets, multi-page PDFs, Word docs, PowerPoint decks, CSV/JSON exports, and cloud folders (`s3://`, `sharepoint://`, `onedrive://`, `gdrive://`, `dropbox://`, `gs://`) directly with **ShaleQL** — zero ETL project, zero custom parsers, and **\$0 LLM cost**.
 

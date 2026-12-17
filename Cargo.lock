@@ -3715,7 +3715,7 @@ dependencies = [
 
 [[package]]
 name = "shale-cache"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "blake3",
  "datafusion",
@@ -3731,7 +3731,7 @@ dependencies = [
 
 [[package]]
 name = "shale-cli"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "blake3",
  "clap",
@@ -3752,7 +3752,7 @@ dependencies = [
 
 [[package]]
 name = "shale-cloud"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "base64",
  "blake3",
@@ -3773,7 +3773,7 @@ dependencies = [
 
 [[package]]
 name = "shale-connectors"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "base64",
  "blake3",
@@ -3804,7 +3804,7 @@ dependencies = [
 
 [[package]]
 name = "shale-engine"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "blake3",
  "bytes",
@@ -3827,14 +3827,14 @@ dependencies = [
 
 [[package]]
 name = "shale-lang"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "shale-types",
 ]
 
 [[package]]
 name = "shale-synthesizer"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "rust_xlsxwriter",
  "serde",
@@ -3847,7 +3847,7 @@ dependencies = [
 
 [[package]]
 name = "shale-types"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "chrono",
  "serde",
@@ -3856,7 +3856,7 @@ dependencies = [
 
 [[package]]
 name = "shale-verifier"
-version = "0.1.2"
+version = "0.1.3"
 dependencies = [
  "serde",
  "shale-connectors",

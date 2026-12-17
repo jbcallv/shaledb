@@ -449,7 +449,7 @@
 </dialog>
 
 <style>
-  .body { flex: 1; display: flex; flex-wrap: wrap; gap: 20px; padding: 24px 28px; align-items: flex-start; }
+  .body { flex: 1; display: flex; flex-wrap: wrap; gap: 20px; padding: 32px 40px 56px; align-items: flex-start; }
   .select { width: auto; min-height: 40px; font-size: 14px; }
   .sources { flex: 1 1 230px; max-width: 270px; padding: 16px; display: flex; flex-direction: column; gap: 8px; }
   .src { display: flex; align-items: center; gap: 10px; text-align: left; padding: 9px; border-radius: 9px; border: 1px solid transparent; background: transparent; color: var(--text); cursor: pointer; font-family: var(--sans); }

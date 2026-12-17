@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import PageHeader from '$lib/components/PageHeader.svelte';
+  import Pixel from '$lib/components/Pixel.svelte';
   import { api, ago, type Destination, type QuarantineItem, type SyncSummary } from '$lib/api';
   import { session } from '$lib/session.svelte';
 
@@ -89,9 +90,9 @@
 <div class="body">
   {#if pageError}<p class="error-box">{pageError}</p>{/if}
   <div class="stats">
-    <div class="card stat"><span class="dim">Files synced</span><strong>{summary?.files_synced.toLocaleString() ?? '–'}</strong><span class="dim small">across {summary?.source_count ?? 0} folders</span></div>
-    <div class="card stat"><span class="dim">Quarantined</span><strong class:warn={(summary?.quarantined ?? 0) > 0}>{summary?.quarantined ?? '–'}</strong><span class="dim small">{(summary?.quarantined ?? 0) > 0 ? 'held from Postgres until fixed' : 'all clear'}</span></div>
-    <div class="card stat"><span class="dim">Last run</span><strong>{ago(summary?.last_run_at ?? null)}</strong><span class="dim small">{summary?.next_run_at ? `next ${new Date(summary.next_run_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'manual schedule'}</span></div>
+    <div class="stat s-amber"><span class="eyebrow">Files synced</span><div class="stat-b"><Pixel value={summary ? summary.files_synced.toLocaleString('en-US') : '-'} /><span class="small">across {summary?.source_count ?? 0} folders</span></div></div>
+    <div class="stat {(summary?.quarantined ?? 0) > 0 ? 's-red' : 's-green'}"><span class="eyebrow">Quarantined</span><div class="stat-b"><Pixel value={summary ? String(summary.quarantined) : '-'} on={(summary?.quarantined ?? 0) > 0 ? '#F87171' : '#7FD1A0'} off={(summary?.quarantined ?? 0) > 0 ? 'rgba(248,113,113,.08)' : 'rgba(127,209,160,.08)'} /><span class="small">{(summary?.quarantined ?? 0) > 0 ? 'held from Postgres until fixed' : 'all clear'}</span></div></div>
+    <div class="stat s-blue"><span class="eyebrow">Last run</span><div class="stat-b"><strong class="last">{ago(summary?.last_run_at ?? null)}</strong><span class="small">{summary?.next_run_at ? `next ${new Date(summary.next_run_at).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : 'manual schedule'}</span></div></div>
   </div>
 
   <section>
@@ -161,10 +162,12 @@
 </div>
 
 <style>
-  .body { padding: 24px 28px; display: flex; flex-direction: column; gap: 26px; }
+  .body { padding: 32px 40px 56px; display: flex; flex-direction: column; gap: 36px; }
   .stats { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(200px, 100%), 1fr)); gap: 14px; }
-  .stat { padding: 18px; display: flex; flex-direction: column; gap: 4px; font-size: 13px; }
-  .stat strong { font-family: var(--display); font-size: 30px; letter-spacing: -0.03em; }
+  .stat { min-height: 170px; padding: 22px; border-radius: 14px; display: flex; flex-direction: column; gap: 14px; font-size: 13px; color: var(--muted); }
+  .stat-b { margin-top: auto; display: flex; flex-direction: column; align-items: flex-start; gap: 12px; }
+  .stat .last { font-size: 32px; font-weight: 500; letter-spacing: -0.03em; color: #8fb8de; line-height: 40px; }
+  .s-amber { background: #22170c; } .s-red { background: #221015; } .s-green { background: #0f2419; } .s-blue { background: #0e1a2e; }
   .warn { color: var(--accent); }
   section { display: flex; flex-direction: column; gap: 12px; }
   .sec-head p { margin-top: 4px; }

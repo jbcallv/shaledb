@@ -1,6 +1,7 @@
 <script lang="ts">
   import { onMount } from 'svelte';
   import PageHeader from '$lib/components/PageHeader.svelte';
+  import Pixel from '$lib/components/Pixel.svelte';
   import { api, money, type Billing } from '$lib/api';
 
   const BOOK = 'https://eximotech.zohobookings.com/4939300000000042045';
@@ -83,10 +84,10 @@
     <div class="right">
       <section class="card usage">
         <h2 class="eyebrow">Usage this month</h2>
-        <div class="u"><span class="dim">Files processed</span><strong>{b.usage.files_processed.toLocaleString()}</strong></div>
-        <div class="u"><span class="dim">Queries run</span><strong>{b.usage.queries_run.toLocaleString()}</strong></div>
-        <div class="u"><span class="dim">Connected folders</span><strong>{b.usage.sources}</strong></div>
-        <div class="u"><span class="dim">Members</span><strong>{b.usage.members}</strong></div>
+        <div class="u"><span class="dim">Files processed</span><Pixel value={b.usage.files_processed.toLocaleString('en-US')} height={24} cell={4} /></div>
+        <div class="u"><span class="dim">Queries run</span><Pixel value={b.usage.queries_run.toLocaleString('en-US')} on="#ECEDEE" off="rgba(236,237,238,.06)" height={24} cell={4} /></div>
+        <div class="u"><span class="dim">Connected folders</span><Pixel value={String(b.usage.sources)} on="#ECEDEE" off="rgba(236,237,238,.06)" height={24} cell={4} /></div>
+        <div class="u"><span class="dim">Members</span><Pixel value={String(b.usage.members)} on="#ECEDEE" off="rgba(236,237,238,.06)" height={24} cell={4} /></div>
         <p class="dim xs">No per-query or per-page fees.</p>
       </section>
       <section class="card ent">
@@ -103,13 +104,13 @@
 </div>
 
 <style>
-  .body { padding: 24px 28px; display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+  .body { padding: 32px 40px 56px; display: flex; flex-wrap: wrap; gap: 20px; align-items: flex-start; }
   .left { flex: 999 1 480px; min-width: 0; display: flex; flex-direction: column; gap: 20px; }
   .right { flex: 1 1 280px; max-width: 360px; display: flex; flex-direction: column; gap: 20px; }
   .plan { border-color: rgba(240, 163, 94, 0.45); padding: 24px; display: flex; flex-wrap: wrap; gap: 24px; justify-content: space-between; }
   .info { display: flex; flex-direction: column; gap: 10px; min-width: 240px; align-items: flex-start; }
-  .info h2 { font-family: var(--display); font-size: 26px; letter-spacing: -0.02em; }
-  .price { font-family: var(--display); font-size: 34px; font-weight: 700; letter-spacing: -0.03em; }
+  .info h2 { font-size: 26px; font-weight: 500; letter-spacing: -0.025em; }
+  .price { font-size: 38px; font-weight: 500; letter-spacing: -0.035em; }
   .price span { font-size: 15px; font-weight: 500; color: var(--dim); letter-spacing: 0; }
   .acts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
   .subtle { color: var(--muted); }
@@ -119,8 +120,7 @@
   .stack { display: flex; flex-direction: column; gap: 12px; }
   .t { min-width: 520px; }
   .usage { padding: 18px 20px; display: flex; flex-direction: column; }
-  .u { display: flex; align-items: baseline; justify-content: space-between; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
-  .u strong { font-family: var(--display); font-size: 22px; }
+  .u { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--border); font-size: 13px; }
   .usage .eyebrow { margin-bottom: 4px; }
   .usage .xs { padding-top: 12px; }
   .ent { padding: 20px; display: flex; flex-direction: column; gap: 10px; }

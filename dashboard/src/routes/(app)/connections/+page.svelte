@@ -309,7 +309,7 @@
 
 <style>
   .body { flex: 1; display: flex; flex-wrap: wrap; }
-  .main { flex: 999 1 520px; min-width: 0; padding: 24px 28px; display: flex; flex-direction: column; gap: 24px; }
+  .main { flex: 999 1 520px; min-width: 0; padding: 32px 40px 56px; display: flex; flex-direction: column; gap: 24px; }
   .cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(220px, 100%), 1fr)); gap: 14px; }
   .pcard { padding: 18px; display: flex; flex-direction: column; gap: 14px; }
   .top { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }

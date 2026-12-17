@@ -1,13 +1,13 @@
 :root {
-  --bg: #0a0b0d; --side: #0b0c0f; --surface: #0e1013; --raised: #111317;
-  --line: #1a1d22; --border: #1e2127; --border-strong: #2a2e35;
+  --bg: #08090b; --side: #0a0b0d; --surface: #0e1013; --raised: #111317;
+  --line: #16191e; --border: #1e2127; --border-strong: #2a2e35;
   --text: #ecedee; --body: #c5c9ce; --muted: #a3a9b0; --dim: #80868e;
   --accent: #f0a35e; --accent-hover: #f6b97f; --accent-soft: rgba(240, 163, 94, 0.1);
   --ok: #7fd1a0; --ok-soft: rgba(127, 209, 160, 0.12); --warn-soft: rgba(240, 163, 94, 0.12);
   --err: #f2777a;
-  --sans: Inter, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --display: 'Inter Tight', Inter, system-ui, sans-serif;
-  --mono: 'JetBrains Mono', ui-monospace, Menlo, Consolas, monospace;
+  --sans: 'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif;
+  --display: var(--sans);
+  --mono: 'IBM Plex Mono', ui-monospace, Menlo, Consolas, monospace;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
@@ -28,8 +28,8 @@ p { margin: 0; }
 .btn-lg { min-height: 48px; font-size: 15px; }
 :focus-visible { outline: 2px solid rgba(240, 163, 94, 0.55); outline-offset: 2px; }
 
-.card { background: var(--surface); border: 1px solid var(--border); border-radius: 14px; }
-.eyebrow { font: 500 11px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: var(--dim); }
+.card { background: var(--surface); border: 1px solid #1a1d22; border-radius: 14px; }
+.eyebrow { font: 500 11px var(--mono); letter-spacing: 0.14em; text-transform: uppercase; color: var(--dim); }
 .pill { display: inline-flex; align-items: center; font-size: 12px; font-weight: 600; border-radius: 999px; padding: 3px 10px; white-space: nowrap; }
 .pill.ok { color: var(--ok); background: var(--ok-soft); }
 .pill.warning { color: var(--accent); background: var(--warn-soft); }
@@ -44,7 +44,7 @@ label.field { display: flex; flex-direction: column; gap: 6px; font-size: 13px; 
 .table-wrap { overflow-x: auto; }
 table.t { width: 100%; border-collapse: separate; border-spacing: 0; }
 .t th, .t td { padding: 12px 16px; text-align: left; border-bottom: 1px solid var(--border); font-size: 14px; vertical-align: middle; }
-.t thead th { font: 500 12px var(--mono); color: var(--dim); background: var(--surface); white-space: nowrap; }
+.t thead th { font: 500 11px var(--mono); letter-spacing: 0.12em; text-transform: uppercase; color: #5c626a; background: var(--surface); white-space: nowrap; }
 .t tbody tr:last-child td { border-bottom: 0; }
 .t .r { text-align: right; }
 

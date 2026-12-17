@@ -114,14 +114,15 @@
   .menu { display: none; width: 44px; height: 44px; border-radius: 10px; border: 1px solid var(--border-strong); background: var(--raised); cursor: pointer; align-items: center; justify-content: center; }
   .menu svg, .nav svg, .out svg { width: 18px; height: 18px; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
   .menu svg { stroke: var(--text); width: 20px; height: 20px; }
-  .ws { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 44px; padding: 0 12px; border-radius: 10px; border: 1px solid #22262c; background: var(--raised); font-size: 14px; font-weight: 500; }
+  .ws { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 48px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); font-size: 14px; font-weight: 500; }
   .plan { font-size: 11px; font-weight: 600; color: var(--accent); background: var(--warn-soft); border-radius: 999px; padding: 2px 8px; }
   nav { display: flex; flex-direction: column; gap: 2px; }
-  .nav { display: flex; align-items: center; gap: 10px; padding: 0 12px; min-height: 40px; border-radius: 8px; color: #b4b9bf; font-size: 14px; }
+  .nav { display: flex; align-items: center; gap: 10px; padding: 0 12px; min-height: 40px; border-radius: 8px; color: var(--muted); font-size: 15px; }
   .nav:hover { background: var(--raised); color: var(--text); }
-  .nav.on { background: var(--accent-soft); color: var(--accent); }
+  .nav.on { background: #14171b; color: var(--text); font-weight: 500; box-shadow: inset 2px 0 0 var(--accent); }
+  .nav.on svg { color: var(--accent); }
   .grow { flex: 1; }
-  .count { font-size: 11px; font-weight: 600; color: #1a1206; background: var(--accent); border-radius: 999px; padding: 1px 7px; }
+  .count { min-width: 20px; text-align: center; font: 500 12px var(--mono); color: #f87171; background: rgba(248, 113, 113, 0.14); border-radius: 10px; padding: 1px 6px; }
   .side-foot { margin-top: auto; display: flex; flex-direction: column; gap: 2px; }
   .user { display: flex; align-items: center; gap: 10px; padding: 10px 4px 0 12px; border-top: 1px solid var(--line); margin-top: 8px; }
   .avatar { width: 30px; height: 30px; flex-shrink: 0; border-radius: 50%; background: #24282f; display: inline-flex; align-items: center; justify-content: center; font-size: 12px; font-weight: 600; }
@@ -133,9 +134,9 @@
 
   .gate { flex: 1; display: flex; align-items: center; justify-content: center; padding: 40px 20px; }
   .gate-card { max-width: 460px; padding: 36px; display: flex; flex-direction: column; align-items: center; gap: 14px; text-align: center; border-color: rgba(240, 163, 94, 0.45); }
-  .gate-card h1 { font-family: var(--display); font-size: 26px; letter-spacing: -0.02em; }
+  .gate-card h1 { font-size: 30px; font-weight: 500; letter-spacing: -0.03em; }
   .gate-card p { color: var(--muted); font-size: 14px; }
-  .price strong { font-family: var(--display); font-size: 22px; color: var(--text); }
+  .price strong { font-size: 24px; font-weight: 500; color: var(--text); }
   .small { font-size: 13px; }
 
   @media (max-width: 860px) {

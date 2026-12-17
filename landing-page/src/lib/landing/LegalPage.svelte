@@ -10,7 +10,7 @@
   <meta name="description" content={description} />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
-  <link href="https://fonts.googleapis.com/css2?family=Inter+Tight:wght@600;700&family=Inter:wght@400;500;600&display=swap" rel="stylesheet" />
+  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
 </svelte:head>
 
 <div class="site">
@@ -47,20 +47,20 @@
 </div>
 
 <style>
-  .site { min-height: 100vh; display: flex; flex-direction: column; background: #0a0b0d; color: #ecedee; font-family: Inter, system-ui, sans-serif; font-size: 16px; line-height: 1.65; -webkit-font-smoothing: antialiased; }
+  .site { min-height: 100vh; display: flex; flex-direction: column; background: #08090b; color: #ecedee; font-family: 'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif; font-size: 16px; line-height: 1.65; -webkit-font-smoothing: antialiased; }
   .site a { color: inherit; text-decoration: none; }
   .wrap { width: 100%; max-width: 1200px; margin: 0 auto; padding: 0 24px; }
   .top { border-bottom: 1px solid #1a1d22; background: rgba(10, 11, 13, 0.9); }
   .nav { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding-top: 14px; padding-bottom: 14px; }
   .brand { display: flex; align-items: center; gap: 10px; }
-  .brand span { font-family: 'Inter Tight', Inter, sans-serif; font-weight: 700; font-size: 21px; letter-spacing: -0.03em; }
+  .brand span { font-family: 'IBM Plex Sans', sans-serif; font-weight: 700; font-size: 21px; letter-spacing: -0.03em; }
   .brand em { font-style: normal; color: #80868e; font-weight: 600; }
   .links { display: flex; gap: 24px; font-size: 14px; color: #b4b9bf; }
   .links a:hover, .flinks a:hover { color: #fff; }
   .doc { flex: 1; max-width: 780px; padding-top: 56px; padding-bottom: 84px; }
   .eyebrow { margin: 0 0 10px; font-size: 12px; font-weight: 600; letter-spacing: 0.08em; text-transform: uppercase; color: #f0a35e; }
-  h1 { margin: 0 0 28px; font-family: 'Inter Tight', Inter, sans-serif; font-size: clamp(2rem, 4vw, 2.75rem); letter-spacing: -0.03em; line-height: 1.1; }
-  .prose :global(h2) { margin: 32px 0 10px; font-family: 'Inter Tight', Inter, sans-serif; font-size: 1.25rem; color: #fff; }
+  h1 { margin: 0 0 28px; font-family: 'IBM Plex Sans', sans-serif; font-size: clamp(2rem, 4vw, 2.75rem); letter-spacing: -0.03em; line-height: 1.1; }
+  .prose :global(h2) { margin: 32px 0 10px; font-family: 'IBM Plex Sans', sans-serif; font-size: 1.25rem; color: #fff; }
   .prose :global(p) { margin: 0 0 14px; color: #b4b9bf; }
   .prose :global(ul) { margin: 0 0 16px; padding-left: 20px; color: #b4b9bf; }
   .prose :global(li) { margin-bottom: 8px; }

@@ -6,5 +6,5 @@
 
 <style>
   :global(*) { box-sizing: border-box; }
-  :global(html), :global(body) { margin: 0; padding: 0; background: #0a0b0d; }
+  :global(html), :global(body) { margin: 0; padding: 0; background: #08090b; }
 </style>

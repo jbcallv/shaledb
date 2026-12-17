@@ -59,9 +59,9 @@ jobs:
           name: ${{ matrix.archive }}
           path: ${{ matrix.archive }}
 
-  # Single macos-14 runner builds both Apple architectures to reduce runner-pool starvation.
+  # Single macos-latest runner builds both Apple architectures to reduce runner-pool contention.
   binaries-macos:
-    runs-on: macos-14
+    runs-on: macos-latest
     steps:
       - uses: actions/checkout@v4
       - uses: dtolnay/rust-toolchain@stable

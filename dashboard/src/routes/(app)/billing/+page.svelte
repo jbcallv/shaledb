@@ -28,7 +28,7 @@
       opening = '';
     }
   }
-  const features = ['Hosted Shale, nothing to install', 'One-click Drive, Dropbox, S3 & GCS', 'Quarantine inbox & Slack alerts', 'Scheduled syncs into Postgres', 'Team audit logs'];
+  const features = ['Hosted Shale, nothing to install', 'One-click Drive, Dropbox, S3 & GCS', 'Quarantine inbox & one-click re-run', 'Scheduled syncs into Postgres', 'Audit-ready cell provenance'];
   const date = (iso: string) => new Date(iso).toLocaleDateString(undefined, { month: 'short', day: 'numeric', year: 'numeric' });
 </script>
 

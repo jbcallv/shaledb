@@ -78,6 +78,7 @@
       </label>
       <div class="right">
         <a href="https://shaledb.com" class="ext">shaledb.com</a>
+        <a href="https://dashboard.shaledb.com" class="ext">Cloud</a>
         <a href="https://github.com/jbcallv/shaledb" class="ext">GitHub ↗</a>
       </div>
     </nav>
@@ -104,7 +105,7 @@
     <main class="content">
       {@render children()}
       <footer class="doc-foot">
-        <span>{all.length} pages · Apache 2.0</span>
+        <span>{all.length} guides · Built by EximoTech · Apache 2.0</span>
         <a href="https://github.com/jbcallv/shaledb/tree/main/docs-site/src/content">Edit on GitHub ↗</a>
       </footer>
     </main>

@@ -21,16 +21,18 @@
       <div class="status">
         <span id="engine" class="pill off">Engine…</span>
         <span id="lake" class="dim mono small"></span>
+        <a class="dim small" href="https://shaledb.com" target="_blank" rel="noopener">shaledb.com</a>
         <a class="dim small" href="https://docs.shaledb.com" target="_blank" rel="noopener">Docs ↗</a>
+        <a class="dim small" href="https://dashboard.shaledb.com" target="_blank" rel="noopener">Cloud ↗</a>
       </div>
     </div>
   </header>
 
   <main class="wrap">
     <section class="hero">
-      <p class="eyebrow">No ETL · no database · no import step</p>
-      <h1>These dashboards read raw spreadsheets.</h1>
-      <p class="lede">Every number below comes from messy <span class="mono">.xls</span> files in <span class="mono">./data</span>, queried in place with ShaleQL. The engine learns each layout once, checks the values, and answers in milliseconds. <span data-local="Clone the repo to point it at your own files.">Drop your own files into <span class="mono">data/inbox</span> and open the <b>Your files</b> tab.</span></p>
+      <p class="eyebrow">Live ShaleQL · Raw .xls workbooks</p>
+      <h1>Live dashboards backed by raw spreadsheets.</h1>
+      <p class="lede">Every figure and chart below queries raw <span class="mono">.xls</span> workbooks in <span class="mono">./data</span> at runtime using ShaleQL—no pre-import database or custom ETL script. <span data-local="Clone the repo to point it at your own files.">Drop files into <span class="mono">data/inbox</span> and open the <b>Your files</b> tab.</span></p>
     </section>
 
     <nav class="tabs" role="tablist" aria-label="Datasets">
@@ -64,7 +66,7 @@
     <!-- DISBURSEMENTS -->
     <section id="tab-disbursements" class="panel" role="tabpanel" hidden>
       <div class="panel-head">
-        <div><h2>Check register audit</h2><p class="dim">Four tabs of one workbook with drifting columns. Statistical checks auditors actually run.</p></div>
+        <div><h2>Check register audit</h2><p class="dim">Four workbook tabs with drifting column layouts, queried across sheets and checked with Benford's law.</p></div>
         <button class="btn ghost rerun" data-tab="disbursements">Re-run</button>
       </div>
       <div class="kpis" id="disb-kpis"></div>
@@ -97,7 +99,7 @@
     <!-- QUALITY -->
     <section id="tab-quality" class="panel" role="tabpanel" hidden>
       <div class="panel-head">
-        <div><h2>Bad cells get caught, not guessed</h2><p class="dim">The 2001 revenue file read in <span class="mono">QUARANTINE</span> mode, where every cell must match its declared type.</p></div>
+        <div><h2>Cell validation &amp; quarantine</h2><p class="dim">The 2001 revenue workbook queried in <span class="mono">QUARANTINE</span> mode, enforcing declared column types per cell.</p></div>
         <button class="btn ghost rerun" data-tab="quality">Re-run</button>
       </div>
       <div class="card" id="quality-body"></div>

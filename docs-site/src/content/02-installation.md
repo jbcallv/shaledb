@@ -39,7 +39,7 @@ cargo test --workspace
 ./target/release/shale --help
 ```
 
-## 3. CLI Subcommands
+## 4. CLI Subcommands
 
 ```zsh
 # Cluster any directory or glob by template signature and inferred columns
@@ -66,7 +66,7 @@ cargo test --workspace
 ./target/release/shale mcp
 ```
 
-## 4. `.shql` Syntax Highlighting (VS Code / Cursor)
+## 5. `.shql` Syntax Highlighting (VS Code / Cursor)
 
 Install the **ShaleQL (`.shql`)** extension from the VS Code Marketplace or symlink locally:
 

@@ -17,6 +17,7 @@
   let installKind = $state<InstallKind>('pip');
   let demoVideo = $state<HTMLVideoElement | null>(null);
   let videoPlaying = $state(false);
+  let hasStarted = $state(false);
 
   const modes: { id: Mode; label: string; text: string; file: string; badges: string[] }[] = [
     { id: 'strict', label: 'Strict', file: 'vendor_invoices.shql', badges: ['totals match', 'types verified', '_provenance tracked'],
@@ -41,6 +42,7 @@
     setTimeout(() => (copied = false), 1600);
   }
   function playDemo() {
+    hasStarted = true;
     demoVideo?.play().catch(() => {});
   }
 </script>
@@ -171,13 +173,13 @@
       <div class="vid">
         <video
           bind:this={demoVideo}
-          controls
+          controls={hasStarted}
           preload="metadata"
           playsinline
           poster="/media/exec_walkthrough_poster.jpg"
           width="1920"
           height="1080"
-          onplay={() => (videoPlaying = true)}
+          onplay={() => { hasStarted = true; videoPlaying = true; }}
           onpause={() => (videoPlaying = false)}
           onended={() => (videoPlaying = false)}
         >
@@ -185,7 +187,7 @@
         </video>
         {#if !videoPlaying}
           <button type="button" class="vid-play" aria-label="Play walkthrough video" onclick={playDemo}>
-            <span class="play-ring"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5.5v13l11-6.5z" /></svg></span>
+            <span class="play-ring"><svg viewBox="0 0 24 24" aria-hidden="true"><polygon points="9,6 19,12 9,18" /></svg></span>
             <span>Watch walkthrough (1:48)</span>
           </button>
         {/if}
@@ -410,9 +412,9 @@
   .vid video { display: block; width: 100%; height: auto; aspect-ratio: 16 / 9; background: #0b0e14; }
   .vid-play { position: absolute; inset: 0; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 14px; background: rgba(10, 11, 13, 0.34); border: 0; color: #ecedee; font: 600 14px Inter, sans-serif; cursor: pointer; transition: background 0.18s; }
   .vid-play:hover { background: rgba(10, 11, 13, 0.22); }
-  .play-ring { width: 68px; height: 68px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(240, 163, 94, 0.92); color: #1a1206; box-shadow: 0 12px 36px rgba(240, 163, 94, 0.35); transition: transform 0.18s; }
+  .play-ring { width: 68px; height: 68px; border-radius: 50%; display: inline-flex; align-items: center; justify-content: center; background: rgba(240, 163, 94, 0.94); color: #1a1206; box-shadow: 0 12px 36px rgba(240, 163, 94, 0.35); transition: transform 0.18s; }
   .vid-play:hover .play-ring { transform: scale(1.06); }
-  .play-ring svg { width: 26px; height: 26px; fill: currentColor; margin-left: 3px; }
+  .play-ring svg { width: 26px; height: 26px; fill: currentColor; display: block; }
   .spec { border-top: 1px solid #22262c; padding-top: 22px; display: flex; flex-direction: column; gap: 11px; }
   .spec h3 { font-size: 18px; letter-spacing: -0.02em; }
   .spec p { color: #a3a9b0; font-size: 14.5px; line-height: 1.6; }

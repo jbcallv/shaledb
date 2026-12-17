@@ -5,19 +5,19 @@ const minsAhead = (m: number) => new Date(Date.now() + m * 60_000).toISOString()
 
 const db = {
   me: {
-    user: { id: 'u_1', email: 'jane@acme.com', name: 'Jane Doe' },
-    workspace: { id: 'w_1', name: 'Acme Finance', plan: 'cloud' }
+    user: { id: 'u_1', email: 'rachel@meridianops.com', name: 'Rachel Chen' },
+    workspace: { id: 'w_1', name: 'Meridian Logistics', plan: 'cloud' }
   },
   connections: [
-    { id: 'c_1', provider: 'gdrive', status: 'connected', account_label: 'jane@acme.com', created_at: minsAgo(9000) },
-    { id: 'c_2', provider: 'dropbox', status: 'connected', account_label: 'finance@acme.com', created_at: minsAgo(8000) },
+    { id: 'c_1', provider: 'gdrive', status: 'connected', account_label: 'rachel@meridianops.com', created_at: minsAgo(9000) },
+    { id: 'c_2', provider: 'dropbox', status: 'connected', account_label: 'ap@meridianops.com', created_at: minsAgo(8000) },
     { id: 'c_3', provider: 's3', status: 'connected', account_label: 'role/shale-read', created_at: minsAgo(7000) }
   ] as any[],
   sources: [
     { id: 's_1', connection_id: 'c_1', provider: 'gdrive', name: 'Vendor invoices', uri: 'gdrive://1FaVendorInvoices', include_subfolders: true, schedule: 'hourly', file_count: 412, quarantined_count: 0, last_sync_at: minsAgo(4), status: 'ok' },
     { id: 's_2', connection_id: 'c_1', provider: 'gdrive', name: 'Contracts', uri: 'gdrive://9QbContracts', include_subfolders: true, schedule: 'daily', file_count: 58, quarantined_count: 0, last_sync_at: minsAgo(4), status: 'ok' },
     { id: 's_3', connection_id: 'c_2', provider: 'dropbox', name: 'Receipts', uri: 'dropbox:///Receipts', include_subfolders: true, schedule: 'hourly', file_count: 626, quarantined_count: 2, last_sync_at: minsAgo(12), status: 'warning' },
-    { id: 's_4', connection_id: 'c_3', provider: 's3', name: 'Ledger exports', uri: 's3://acme-fin/exports', include_subfolders: false, schedule: 'daily', file_count: 88, quarantined_count: 1, last_sync_at: minsAgo(60), status: 'warning' }
+    { id: 's_4', connection_id: 'c_3', provider: 's3', name: 'Ledger exports', uri: 's3://meridian-ap/exports', include_subfolders: false, schedule: 'daily', file_count: 88, quarantined_count: 1, last_sync_at: minsAgo(60), status: 'warning' }
   ] as any[],
   saved: [
     { id: 'q_1', name: 'march_vendors', query: 'FROM source("gdrive://1FaVendorInvoices")\nMODE STRICT\nWHERE date >= \'2026-03-01\'\nEXTRACT { vendor: STRING, date: DATE, amount: CURRENCY }\nWITH PROVENANCE', updated_at: minsAgo(30) },
@@ -26,11 +26,11 @@ const db = {
   quarantine: [
     { id: 'x_1', source_id: 's_3', file: 'receipt_scan_88.jpg', source_uri: 'dropbox:///Receipts', reason: 'R4:C2 total: expected CURRENCY, got "TBD"', seen_at: minsAgo(12) },
     { id: 'x_2', source_id: 's_3', file: 'receipt_scan_91.jpg', source_uri: 'dropbox:///Receipts', reason: 'TotalCheck: items $84.10 != total $94.10', seen_at: minsAgo(12) },
-    { id: 'x_3', source_id: 's_4', file: 'gl_export_nov.csv', source_uri: 's3://acme-fin/exports', reason: 'R1208:C5 date: "31/11/2026" is not a date', seen_at: minsAgo(60) }
+    { id: 'x_3', source_id: 's_4', file: 'gl_export_nov.csv', source_uri: 's3://meridian-ap/exports', reason: 'R1208:C5 date: "31/11/2026" is not a date', seen_at: minsAgo(60) }
   ] as any[],
   destinations: [
     { id: 'd_1', kind: 'postgres', label: 'postgres · fin.invoices', saved_query_id: 'q_1', saved_query_name: 'march_vendors', mode: 'sync', schedule: 'hourly', last_run_at: minsAgo(4), last_result: '412 rows, unchanged', status: 'ok' },
-    { id: 'd_2', kind: 'parquet', label: 'parquet · s3://acme-fin/out/receipts', saved_query_id: 'q_2', saved_query_name: 'receipts_clean', mode: 'replace', schedule: 'daily', last_run_at: minsAgo(12), last_result: '624 rows, 2 skipped', status: 'warning' }
+    { id: 'd_2', kind: 'parquet', label: 'parquet · s3://meridian-ap/out/receipts', saved_query_id: 'q_2', saved_query_name: 'receipts_clean', mode: 'replace', schedule: 'daily', last_run_at: minsAgo(12), last_result: '624 rows, 2 skipped', status: 'warning' }
   ] as any[]
 };
 
@@ -55,14 +55,14 @@ const queryResult = {
     { name: '_provenance', type: 'Utf8' }
   ],
   rows: [
-    { vendor: 'Acme Supply', date: '2026-03-04', amount: 12480.0, _provenance: 'Q1 vendors.xlsx!Sheet1!B14' },
-    { vendor: 'Northwind Co.', date: '2026-03-09', amount: 9312.75, _provenance: 'inv_0412.pdf!p1' },
-    { vendor: 'Globex Freight', date: '2026-03-15', amount: 7940.0, _provenance: 'globex_mar.xlsx!Sheet1!D8' },
-    { vendor: 'Initech Labs', date: '2026-03-22', amount: 11206.25, _provenance: 'initech_0322.pdf!p2' },
-    { vendor: 'Stark Metals', date: '2026-03-28', amount: 7276.5, _provenance: 'stark.xlsx!Sheet1!C21' }
+    { vendor: 'Midwest Cold Chain', date: '2026-03-04', amount: 12480.0, _provenance: 'Q1_payables_rev2.xlsx!Sheet1!B14' },
+    { vendor: 'Cascade Paper Co.', date: '2026-03-09', amount: 9312.75, _provenance: 'inv_0412.pdf!p1' },
+    { vendor: 'Harbor Steel Works', date: '2026-03-15', amount: 7940.0, _provenance: 'harbor_mar.xlsx!Sheet1!D8' },
+    { vendor: 'Redwood Packaging', date: '2026-03-22', amount: 11206.25, _provenance: 'redwood_0322.pdf!p2' },
+    { vendor: 'Great Lakes Freight', date: '2026-03-28', amount: 7276.5, _provenance: 'greatlakes.xlsx!Sheet1!C21' }
   ],
   verifications: [{ source_uri: 'gdrive://1FaVendorInvoices', sheet_name: 'Sheet1', rows_extracted: 5, rows_skipped: 0, checks_passed: 5, warnings: [] }],
-  quarantined: [{ source_uri: 'gdrive://1FaVendorInvoices/acme_draft.xlsx', reason: 'R9:C4 amount: expected CURRENCY, got "see email"' }],
+  quarantined: [{ source_uri: 'gdrive://1FaVendorInvoices/draft_freight.xlsx', reason: 'R9:C4 amount: expected CURRENCY, got "see email"' }],
   stats: { files_scanned: 412, sheets_processed: 412, cache_hits: 411, template_hits: 4, plans_synthesized: 0, rows_written: 0, sink_skipped: 0, quarantined_count: 1, elapsed_ms: 9 }
 };
 
@@ -161,11 +161,11 @@ export async function mock<T>(method: string, path: string, body?: any): Promise
               cols: 4,
               template_id: 'tpl_a1b2c3d4',
               preview: [
-                ['ACME LOGISTICS - VENDOR LEDGER', '', '', ''],
+                ['MERIDIAN LOGISTICS - VENDOR LEDGER', '', '', ''],
                 ['Period: Q1 2026', '', '', ''],
                 ['Vendor Name', 'Invoice Date', 'Department', 'Total ($)'],
-                ['Acme Supply', '2026-03-04', 'Operations', '$12,480.00'],
-                ['Globex Freight', '2026-03-15', 'Shipping', '$7,940.00']
+                ['Midwest Cold Chain', '2026-03-04', 'Operations', '$12,480.00'],
+                ['Great Lakes Freight', '2026-03-15', 'Shipping', '$7,940.00']
               ]
             }
           ]

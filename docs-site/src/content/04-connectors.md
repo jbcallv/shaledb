@@ -63,11 +63,11 @@ FROM source("dropbox:///finance/2026")
 EXTRACT { vendor: STRING, amount: CURRENCY }
 
 -- Amazon S3 bucket/prefix (SigV4 + optional STS AssumeRole via Dashboard)
-FROM source("s3://acme-finance/invoices/2026")
+FROM source("s3://meridian-finance/invoices/2026")
 EXTRACT { vendor: STRING, amount: CURRENCY }
 
 -- Google Cloud Storage bucket/prefix
-FROM source("gs://acme-finance/invoices")
+FROM source("gs://meridian-finance/invoices")
 EXTRACT { vendor: STRING, amount: CURRENCY }
 
 -- Direct HTTP/HTTPS or presigned URL

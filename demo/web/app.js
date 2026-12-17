@@ -71,7 +71,7 @@ function histogram(xs, edges) {
   return bins;
 }
 
-function queryPanel(el, meta, title = 'The ShaleQL behind this page', rows = null) {
+function queryPanel(el, meta, title = 'ShaleQL query & execution stats', rows = null) {
   const q = meta.quarantined?.length ? `<span>${meta.quarantined.length} quarantined</span>` : '';
   let sampleHtml = '';
   if (Array.isArray(rows) && rows.length) {
@@ -141,7 +141,7 @@ const panels = {
     const cols = [['Firm', (r) => esc(r.firm)], ['2001', (r) => money(r.rev_2001), 1], ['2002', (r) => money(r.rev_2002), 1], ['Change', (r) => `<span class="${r.growth_pct >= 0 ? 'up' : 'down'}">${pct(r.growth_pct)}</span>`, 1]];
     rowsTable('#revenue-up', cols, d.movers_up);
     rowsTable('#revenue-down', cols, d.movers_down);
-    queryPanel('#revenue-query', d.meta, 'The ShaleQL behind this page', d.rows);
+    queryPanel('#revenue-query', d.meta, 'ShaleQL query & execution stats', d.rows);
   },
 
   async disbursements() {
@@ -189,7 +189,7 @@ const panels = {
       options: { scales: { y: { ticks: { callback: (v) => '$' + Number(v).toLocaleString() } } } }
     });
     rowsTable('#disb-outliers', [['Date', (r) => r.date], ['Memo', (r) => esc(r.memo)], ['Amount', (r) => money(r.amount, 2), 1], ['Found at', (r) => `<span class="src">${esc(r.source)}</span>`]], d.outliers);
-    queryPanel('#disbursements-query', d.meta, 'The ShaleQL behind this page', d.rows);
+    queryPanel('#disbursements-query', d.meta, 'ShaleQL query & execution stats', d.rows);
   },
 
   async training() {
@@ -215,7 +215,7 @@ const panels = {
       }
     });
     rowsTable('#train-top', [['Employer', (r) => esc(r.company)], ['People', (r) => num(r.participants), 1], ['Saved', (r) => money(r.saved), 1], ['Rate', (r) => r.rate + '%', 1]], d.top_savers);
-    queryPanel('#training-query', d.meta, 'The ShaleQL behind this page', d.rows);
+    queryPanel('#training-query', d.meta, 'ShaleQL query & execution stats', d.rows);
   },
 
   async quality() {
@@ -223,7 +223,7 @@ const panels = {
     $('#quality-body').innerHTML = d.quarantined.length
       ? `<h3>${d.quarantined.length} file quarantined, ${d.rows} rows let through</h3>
          ${d.quarantined.map((q) => `<div class="quar">${esc(q.reason)}</div>`).join('')}
-         <p class="dim small">A spreadsheet library would hand you this row as <span class="mono">NaN</span> or <span class="mono">0</span>. Shale points at the exact sheet, row and column instead. The Revenue tab reads the same file in <span class="mono">SEMANTIC</span> mode, which skips the bad cell and keeps the good rows.</p>`
+         <p class="dim small">Quarantined entries identify the failing sheet, row, and column coordinate rather than silently coercing bad strings to <span class="mono">NaN</span> or <span class="mono">0</span>. Switch to the Revenue tab to see the same workbook run in <span class="mono">SEMANTIC</span> mode, which skips malformed rows while preserving passing records.</p>`
       : `<h3>No problems found</h3><p class="dim">Every cell matched its declared type.</p>`;
     queryPanel('#quality-query', d.meta, 'The strict query');
   },

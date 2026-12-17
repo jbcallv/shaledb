@@ -8,7 +8,7 @@
 
   type Mode = 'STRICT' | 'SEMANTIC' | 'QUARANTINE';
   type Tab = 'query' | 'schemas' | 'inspect' | 'verify';
-  const modeLabels: [Mode, string][] = [['STRICT', 'Strict'], ['SEMANTIC', 'Explore'], ['QUARANTINE', 'Quarantine']];
+  const modeLabels: [Mode, string][] = [['STRICT', 'Strict'], ['SEMANTIC', 'Semantic'], ['QUARANTINE', 'Quarantine']];
   const toolTabs: [Tab, string][] = [['query', 'Query'], ['schemas', 'Schema Maker'], ['inspect', 'Inspect'], ['verify', 'Verify']];
 
   let sources = $state<Source[]>([]);
@@ -42,7 +42,7 @@
   );
   const modeHelp: Record<Mode, string> = {
     STRICT: 'Strict mode: stops and reports exact row/column errors if any cell or total check fails.',
-    SEMANTIC: 'Explore mode: best for messy mixed folders — skips non-matching sheets and unparseable cells cleanly.',
+    SEMANTIC: 'Semantic mode: best for messy mixed folders — skips non-matching sheets and unparseable cells cleanly.',
     QUARANTINE: 'Quarantine mode: extracts all valid files and isolates broken files into Syncs → Quarantine.'
   };
   const hasProvenance = $derived(/\bWITH\s+PROVENANCE\b/i.test(text));

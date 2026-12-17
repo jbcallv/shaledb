@@ -3,19 +3,19 @@ title: Introduction
 slug: introduction
 section: Getting Started
 order: 1
-description: Zero-ETL, late-binding neuro-symbolic query engine in Rust for messy files and live databases.
+description: Zero-ETL Rust query and verification engine for spreadsheets, PDFs, receipts, and PostgreSQL.
 ---
 
 # What is ShaleDB?
 
-**ShaleDB** is a zero-ETL query engine written in Rust that lets you query messy spreadsheets, PDFs, Word documents, PowerPoint decks, CSV/JSON files, images, and live PostgreSQL tables directly at rest using **ShaleQL**—without building rigid ingestion pipelines first.
+**ShaleDB** is a zero-ETL query engine written in Rust that queries spreadsheets, PDFs, Word documents, PowerPoint decks, CSV/JSON files, receipt scans, and live PostgreSQL tables directly at rest using **ShaleQL**.
 
-Traditional databases require clean, normalized tables upfront. Pure LLM wrappers burn tokens and hallucinate arithmetic. ShaleDB separates **structure discovery** from **execution**:
+Traditional databases require clean, normalized schemas upfront. LLM extraction pipelines charge per page and can misread arithmetic. ShaleDB separates **structure synthesis** from **verified execution**:
 
-1. **Stat-First Catalog (`redb`):** Tracks `(size_bytes, mtime_nanos, blake3_hash)` in a compact 56-byte binary index—unchanged files read zero bytes on repeat queries.
-2. **Declarative Extraction IR:** Synthesizes deterministic extraction plans (header detection, metadata cell anchors, date-range splitting, subtotal filtering) once per template layout.
-3. **Mathematical Verification (`MODE STRICT`):** Runs strict cell type contracts and conservation proofs (`TotalCheck`) confirming `SUM(line_items) == TOTAL` cell to within `$0.01`.
-4. **Sharded Arrow IPC + Compacted Parquet + DataFusion:** Cold ingest runs in parallel via `rayon`, caches per-file Arrow IPC shards for incremental delta updates, and compacts results into Parquet for sub-2ms vectorized SQL execution.
+1. **Stat-First Catalog (`redb`):** Tracks `(size_bytes, mtime_nanos, ctime_nanos, blake3_hash)` in a compact 64-byte binary index so unchanged files read zero bytes on repeat queries.
+2. **Declarative Extraction IR:** Synthesizes deterministic extraction plans (header detection, metadata cell anchors, date-range splitting, subtotal/tax classification) once per template layout.
+3. **Fixed-Point Verification (`MODE STRICT`):** Runs cell type contracts and scaled integer `TotalCheck` conservation proofs (`SUM(line_items) == TOTAL` within `$0.005`).
+4. **Sharded Arrow IPC + Compacted Parquet + DataFusion 56:** Cold ingest runs in parallel via `rayon`, caches per-file Arrow IPC shards for incremental delta updates, and compacts results into ZSTD-compressed Parquet for sub-2ms SQL execution.
 
 ## Measured Performance
 

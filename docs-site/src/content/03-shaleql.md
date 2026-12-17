@@ -46,7 +46,7 @@ Append `?` to any type (e.g., `details: STRING?`) to mark it nullable.
 
 ## Execution Modes & Schema-Less `EXTRACT *`
 
-* **`MODE STRICT` (Default):** Rejects unparseable cells or missing non-nullable fields with exact `file [sheet R{row}:C{col}]` errors, and enforces `TotalCheck` conservation proofs (`|SUM(col) - TOTAL| <= 0.01`).
+* **`MODE STRICT` (Default):** Rejects unparseable cells or missing non-nullable fields with exact `file [sheet R{row}:C{col}]` errors, and enforces scaled integer `TotalCheck` conservation proofs (`|SUM(col) - TOTAL| < $0.005`).
 * **`MODE SEMANTIC`:** Enables `SEMANTIC("...")` filtering (token + char-trigram similarity) and allows heterogeneous lake scans to skip non-matching files/layouts.
 * **`MODE QUARANTINE`:** Enforces full `STRICT` cell & `TotalCheck` proofs per file, but isolates corrupted or drifted files in `quarantined` instead of failing the whole pipeline or writing bad rows to Postgres/Parquet.
 * **`EXTRACT *`:** Infers headers, data types, and nullability per layout automatically and unions columns across multi-template directories without guessing column names upfront.
@@ -55,9 +55,9 @@ Append `?` to any type (e.g., `details: STRING?`) to mark it nullable.
 ## Metadata Anchors & Date-Range Splitting
 
 If a column in `EXTRACT { ... }` is not in the table header row, ShaleDB automatically searches rows above the header for:
-* **Inline `Key: Value`** — `Consultant Name: Jane Doe`
+* **Inline `Key: Value`** — `Consultant Name: Rachel Chen`
 * **Adjacent right cell** — `Week Ending:` → `11/27/2026`
-* **Vertical cell below** — `BILL TO` → `Northwind Logistics`
+* **Vertical cell below** — `BILL TO` → `Redwood Freight`
 * **Date ranges** — `DATES: 11/23/2026 - 12/18/2026` automatically splits into `start_date: DATE` (`2026-11-23`) and `end_date: DATE` (`2026-12-18`) when using `start`/`from`/`begin` and `end`/`thru`/`through` field names.
 
 ## Multi-Source CTEs & Built-in UDFs
@@ -80,7 +80,7 @@ WITH
   )
 FROM inv
 JOIN ts ON inv.end_date = ts.week_ending
-  AND FUZZY_MATCH(inv.bill_to, 'Northwind Logistics Inc', 0.8)
+  AND FUZZY_MATCH(inv.bill_to, 'Redwood Freight Inc', 0.8)
 EXTRACT { bill_to: STRING, consultant_name: STRING, end_date: DATE, amount: CURRENCY, weekly_total: FLOAT }
 AGGREGATE SUM(inv.amount) AS billed, SUM(ts.weekly_total) AS hours
   BY inv.bill_to, ts.consultant_name

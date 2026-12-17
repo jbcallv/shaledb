@@ -19,7 +19,7 @@ Start the persistent server to keep the `redb` catalog and DataFusion runtime wa
 ### `GET /health`
 Returns server health and version:
 ```json
-{ "status": "ok", "version": "0.3.0" }
+{ "status": "ok", "version": "0.1.2" }
 ```
 
 ### `GET /connectors`
@@ -88,9 +88,11 @@ export async function queryShale(query: string) {
 }
 ```
 
+Set `SHALE_ENGINE_TOKEN` to require `Authorization: Bearer <token>` on `/connectors`, `/inspect`, `/schemas`, `/verify`, and `/query`. (`GET /health` remains open for container healthchecks.)
+
 ## Stdio MCP Server (For AI Agents)
 
-Add `shale mcp` to Claude Desktop, Cursor, or any MCP client to expose `shale_query`:
+Add `shale mcp` to Claude Desktop, Cursor, or any MCP client to expose five read-oriented tools (`shale_query`, `shale_schemas`, `shale_inspect`, `shale_verify`, `shale_connectors`):
 
 ```json
 {
@@ -102,3 +104,5 @@ Add `shale mcp` to Claude Desktop, Cursor, or any MCP client to expose `shale_qu
   }
 }
 ```
+
+By default, `shale mcp` enforces read-only execution (`INTO` sinks blocked unless `SHALE_MCP_ALLOW_WRITE=1`) and blocks `http://`/`https://`/`postgres://` source URIs (`SHALE_MCP_ALLOW_NETWORK=1` to enable). Set `SHALE_MCP_ROOT=/path/to/folder` to confine local file reads to a single directory tree.

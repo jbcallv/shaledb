@@ -1380,13 +1380,16 @@
 
   <!-- FINAL CTA -->
   <section class="wrap sec">
-    <div style="position: relative; overflow: hidden; text-align: center; padding: 88px 32px; border: 1px solid #1E2127; border-radius: 20px; background: #0C0D10; background-image: radial-gradient(circle at center, #16191E 1px, transparent 1.3px); background-size: 20px 20px">
+    <div style="position: relative; text-align: center; padding: 120px 20px">
+      <div aria-hidden="true" style="position: absolute; inset: -40px 0; pointer-events: none; background-image: radial-gradient(circle at center, #2A2E35 1px, transparent 1.4px); background-size: 20px 20px; -webkit-mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 15%, transparent 100%); mask-image: radial-gradient(ellipse 50% 50% at 50% 50%, #000 15%, transparent 100%)"></div>
+      <div style="position: relative">
       <svg width="120" height="88" viewBox="3.5 4 27.5 20" aria-hidden="true" style="display: block; margin: 0 auto"><path d="M7 4h21l-3.5 5.5H3.5z" fill="#F0A35E"/><path d="M10 11.25h21l-3.5 5.5H6.5z" fill="#F0A35E" opacity=".62"/><path d="M7 18.5h21L24.5 24H3.5z" fill="#F0A35E" opacity=".34"/></svg>
       <p style="margin: 32px auto 0; max-width: 720px; font-size: clamp(32px, 4.4vw, 54px); line-height: 1.05; letter-spacing: -0.035em; font-weight: 500">Bring us two of your messiest files.</p>
       <p style="margin: 16px auto 0; max-width: 520px; font-size: 18px; line-height: 1.55; color: #A3A9B0; font-weight: 300">In 15 minutes we'll query them live and show you what reconciles, what doesn't, and where every number came from.</p>
       <div style="margin-top: 30px; display: flex; flex-wrap: wrap; justify-content: center; gap: 12px">
         <a href="https://eximotech.zohobookings.com/4939300000000042045" class="btn btn-p">Book a 15-min data audit</a>
         <a href="mailto:sales@eximotech.com" class="btn btn-s">sales@eximotech.com</a>
+      </div>
       </div>
     </div>
   </section>

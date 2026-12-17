@@ -1,7 +1,14 @@
 use serde::{Deserialize, Serialize};
 use shale_connectors::{RawCell, RawSheet};
-use shale_synthesizer::{ColumnMap, ColumnSource, ExtractionPlan};
-use shale_types::{parse_currency, parse_value, ColumnSpec, ExecutionMode, Provenance, Result, Schema, ShaleError, Value};
+use shale_synthesizer::{
+    classify_row, locate_footer_block, ColumnMap, ColumnSource, ExtractionPlan, FooterBlock,
+    RowKind,
+};
+use shale_types::value::f64_to_money_scaled;
+use shale_types::{
+    parse_currency, parse_money_scaled, parse_value, ColumnSpec, DataType, ExecutionMode,
+    Provenance, Result, Schema, ShaleError, Value, MONEY_SCALE,
+};
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct VerificationReport {
@@ -26,15 +33,23 @@ pub fn verify_and_extract(
     plan: &ExtractionPlan,
     mode: ExecutionMode,
 ) -> Result<VerifiedTable> {
-    let total_row = find_end_row(sheet, plan);
-    let end = total_row.unwrap_or(sheet.rows.len()).min(sheet.rows.len());
+    let table_cols: Vec<usize> = plan
+        .columns
+        .iter()
+        .filter_map(|c| match c.source {
+            ColumnSource::TableCol(col) => Some(col),
+            ColumnSource::Metadata { .. } => None,
+        })
+        .collect();
+    let footer = locate_footer_block(sheet, plan.data_start_row, &table_cols);
+    let end = footer.data_end_row.min(sheet.rows.len());
     let mut rows = Vec::new();
     let mut provenance = Vec::new();
     let mut rows_skipped = 0usize;
     let mut warnings = Vec::new();
 
     for r in plan.data_start_row..end {
-        if should_skip_row(sheet, r, plan) {
+        if should_skip_row(sheet, r, &table_cols) {
             rows_skipped += 1;
             continue;
         }
@@ -48,7 +63,7 @@ pub fn verify_and_extract(
         });
     }
 
-    let checks_passed = verify_totals(sheet, &rows, plan, total_row)?;
+    let checks_passed = verify_totals(sheet, &rows, plan, &footer)?;
     let schema = Schema::new(
         plan.columns
             .iter()
@@ -76,74 +91,14 @@ pub fn verify_and_extract(
     })
 }
 
-fn find_end_row(sheet: &RawSheet, plan: &ExtractionPlan) -> Option<usize> {
-    let markers: Vec<(usize, bool)> = (plan.data_start_row..sheet.rows.len())
-        .filter_map(|r| {
-            let row = sheet.rows.get(r)?;
-            let matches = row.iter().any(|cell| {
-                let lower = cell.as_text().trim().to_ascii_lowercase();
-                plan.end_markers
-                    .iter()
-                    .any(|m| lower == *m || lower == format!("{m}:") || lower.starts_with(&format!("{m}:")))
-            });
-            if !matches {
-                return None;
-            }
-            let is_grand = row.iter().any(|cell| {
-                let l = cell.as_text().trim().to_ascii_lowercase();
-                l.contains("grand total") || l.contains("net total")
-            });
-            Some((r, is_grand))
-        })
-        .collect();
-
-    let &(last_r, is_grand) = markers.last()?;
-    if markers.len() > 1 && !is_grand {
-        return None;
-    }
-    let data_after = (last_r + 1..sheet.rows.len())
-        .filter(|&r| {
-            sheet.non_empty_count(r) >= 2 && !row_matches_skip_keywords(sheet, r, plan)
-        })
-        .count();
-    if data_after > 0 && !is_grand {
-        return None;
-    }
-    Some(last_r)
-}
-
-fn row_matches_skip_keywords(sheet: &RawSheet, row_idx: usize, plan: &ExtractionPlan) -> bool {
-    let Some(row) = sheet.rows.get(row_idx) else { return true };
-    row.iter().any(|cell| {
-        let lower = cell.as_text().trim().to_ascii_lowercase();
-        let compact = lower.replace(['-', '_'], "");
-        plan.skip_keywords.iter().any(|kw| {
-            let kc = kw.replace(['-', '_'], "");
-            lower == *kw
-                || lower.starts_with(&format!("{kw} "))
-                || lower.starts_with(&format!("{kw}:"))
-                || compact == kc
-                || compact.starts_with(&format!("{kc} "))
-                || compact.starts_with(&format!("{kc}:"))
-        })
-    })
-}
-
-fn should_skip_row(sheet: &RawSheet, row_idx: usize, plan: &ExtractionPlan) -> bool {
-    let table_cols: Vec<usize> = plan
-        .columns
-        .iter()
-        .filter_map(|c| match c.source {
-            ColumnSource::TableCol(col) => Some(col),
-            ColumnSource::Metadata { .. } => None,
-        })
-        .collect();
-
+fn should_skip_row(sheet: &RawSheet, row_idx: usize, table_cols: &[usize]) -> bool {
+    let Some(row) = sheet.rows.get(row_idx) else {
+        return true;
+    };
     if !table_cols.is_empty() && table_cols.iter().all(|&col| sheet.cell(row_idx, col).is_empty()) {
         return true;
     }
-
-    row_matches_skip_keywords(sheet, row_idx, plan)
+    !matches!(classify_row(row), RowKind::Data | RowKind::TaxOrAdjustment)
 }
 
 fn parse_row(
@@ -211,12 +166,13 @@ fn verify_totals(
     sheet: &RawSheet,
     rows: &[Vec<Value>],
     plan: &ExtractionPlan,
-    total_row: Option<usize>,
+    footer: &FooterBlock,
 ) -> Result<usize> {
     if plan.total_checks.is_empty() {
         return Ok(0);
     }
-    let Some(t_row) = total_row else {
+    let primary_row = footer.subtotal_row.or(footer.total_row);
+    let Some(p_row) = primary_row else {
         return Err(ShaleError::Verification(format!(
             "{} [{}]: expected total row not found",
             sheet.source_uri, sheet.sheet_name
@@ -231,38 +187,111 @@ fn verify_totals(
             .position(|c| c.target_name == check.target_col)
             .ok_or_else(|| ShaleError::Verification(format!("missing total col '{}'", check.target_col)))?;
 
-        let expected = parse_numeric_cell(sheet.cell(t_row, check.cell_col)).ok_or_else(|| {
-            ShaleError::Verification(format!(
-                "{} [{} R{}C{}]: unreadable total cell",
-                sheet.source_uri,
-                sheet.sheet_name,
-                t_row + 1,
-                check.cell_col + 1
-            ))
-        })?;
+        if plan.columns[col_idx].dtype == DataType::Currency {
+            let mut item_sum = 0i128;
+            for r in rows {
+                if let Some(v) = r.get(col_idx).and_then(Value::as_money_scaled) {
+                    item_sum = item_sum
+                        .checked_add(v)
+                        .ok_or_else(|| ShaleError::Verification("currency sum overflow".into()))?;
+                }
+            }
+            let mut adj_sum = 0i128;
+            for &ar in &footer.adjustment_rows {
+                if let Some(v) = parse_scaled_cell(sheet.cell(ar, check.cell_col)) {
+                    adj_sum = adj_sum
+                        .checked_add(v)
+                        .ok_or_else(|| ShaleError::Verification("adjustment sum overflow".into()))?;
+                }
+            }
 
-        let computed: f64 = rows
-            .iter()
-            .filter_map(|r| r.get(col_idx).and_then(Value::as_f64))
-            .sum();
+            if let (Some(sub_r), Some(tot_r)) = (footer.subtotal_row, footer.total_row) {
+                let sub_exp = read_expected_scaled(sheet, sub_r, check.cell_col)?;
+                check_scaled_delta(sheet, sub_r, check.cell_col, &check.target_col, item_sum, sub_exp)?;
+                let tot_exp = read_expected_scaled(sheet, tot_r, check.cell_col)?;
+                let grand_comp = sub_exp.checked_add(adj_sum).ok_or_else(|| ShaleError::Verification("grand total overflow".into()))?;
+                check_scaled_delta(sheet, tot_r, check.cell_col, &check.target_col, grand_comp, tot_exp)?;
+            } else {
+                let expected = read_expected_scaled(sheet, p_row, check.cell_col)?;
+                let computed = if footer.subtotal_row.is_none() {
+                    item_sum.checked_add(adj_sum).ok_or_else(|| ShaleError::Verification("total overflow".into()))?
+                } else {
+                    item_sum
+                };
+                check_scaled_delta(sheet, p_row, check.cell_col, &check.target_col, computed, expected)?;
+            }
+        } else {
+            let expected = parse_numeric_cell(sheet.cell(p_row, check.cell_col)).ok_or_else(|| {
+                ShaleError::Verification(format!(
+                    "{} [{} R{}C{}]: unreadable total cell",
+                    sheet.source_uri,
+                    sheet.sheet_name,
+                    p_row + 1,
+                    check.cell_col + 1
+                ))
+            })?;
 
-        let delta = (computed - expected).abs();
-        if delta > 0.01 {
-            return Err(ShaleError::Verification(format!(
-                "{} [{} R{}C{}]: column '{}' sums to {:.2}, expected {:.2} (delta {:.2})",
-                sheet.source_uri,
-                sheet.sheet_name,
-                t_row + 1,
-                check.cell_col + 1,
-                check.target_col,
-                computed,
-                expected,
-                delta
-            )));
+            let computed: f64 = rows
+                .iter()
+                .filter_map(|r| r.get(col_idx).and_then(Value::as_f64))
+                .sum();
+
+            let delta = (computed - expected).abs();
+            if delta > 0.01 {
+                return Err(ShaleError::Verification(format!(
+                    "{} [{} R{}C{}]: column '{}' sums to {:.2}, expected {:.2} (delta {:.2})",
+                    sheet.source_uri,
+                    sheet.sheet_name,
+                    p_row + 1,
+                    check.cell_col + 1,
+                    check.target_col,
+                    computed,
+                    expected,
+                    delta
+                )));
+            }
         }
         passed += 1;
     }
     Ok(passed)
+}
+
+fn read_expected_scaled(sheet: &RawSheet, row: usize, col: usize) -> Result<i128> {
+    parse_scaled_cell(sheet.cell(row, col)).ok_or_else(|| {
+        ShaleError::Verification(format!(
+            "{} [{} R{}C{}]: unreadable total cell",
+            sheet.source_uri,
+            sheet.sheet_name,
+            row + 1,
+            col + 1
+        ))
+    })
+}
+
+fn check_scaled_delta(
+    sheet: &RawSheet,
+    row: usize,
+    col: usize,
+    target_col: &str,
+    computed: i128,
+    expected: i128,
+) -> Result<()> {
+    let delta = (computed - expected).abs();
+    // Reject any mismatch >= 0.5 cent (50 units at 1e-4 scale) so every 1-cent error fails reliably.
+    if delta >= 50 {
+        return Err(ShaleError::Verification(format!(
+            "{} [{} R{}C{}]: column '{}' sums to {:.2}, expected {:.2} (delta {:.2})",
+            sheet.source_uri,
+            sheet.sheet_name,
+            row + 1,
+            col + 1,
+            target_col,
+            computed as f64 / MONEY_SCALE as f64,
+            expected as f64 / MONEY_SCALE as f64,
+            delta as f64 / MONEY_SCALE as f64
+        )));
+    }
+    Ok(())
 }
 
 fn split_range_pair(val: &str) -> Option<(&str, &str)> {
@@ -272,6 +301,15 @@ fn split_range_pair(val: &str) -> Option<(&str, &str)> {
         }
     }
     None
+}
+
+fn parse_scaled_cell(cell: &RawCell) -> Option<i128> {
+    match cell {
+        RawCell::Int(i) => i128::from(*i).checked_mul(MONEY_SCALE),
+        RawCell::Float(f) => f64_to_money_scaled(*f),
+        RawCell::Str(s) => parse_money_scaled(s),
+        _ => None,
+    }
 }
 
 fn parse_numeric_cell(cell: &RawCell) -> Option<f64> {

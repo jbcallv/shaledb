@@ -4,4 +4,4 @@ pub mod value;
 
 pub use error::{Result, ShaleError};
 pub use schema::{ColumnSpec, ExecutionMode, Provenance, Schema};
-pub use value::{parse_currency, parse_value, DataType, Value};
+pub use value::{cell_money_scaled, parse_currency, parse_money_scaled, parse_value, DataType, Value, MONEY_SCALE};

@@ -1,30 +1,20 @@
-use crate::concepts::{is_monetary_field, semantic_header_score};
+use crate::classifier::{classify_row, locate_footer_block, RowKind};
+use crate::concepts::semantic_header_score;
 use crate::plan::{ColumnMap, ColumnSource, ExtractionPlan, TotalCheck};
 use crate::Synthesizer;
 use shale_connectors::{template_signature, RawCell, RawSheet};
 use shale_types::{parse_currency, parse_value, ColumnSpec, DataType, Result, Schema, ShaleError};
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 
-const DEFAULT_SKIP_KEYWORDS: &[&str] = &[
-    "total",
-    "subtotal",
-    "sub-total",
-    "sub total",
-    "grand total",
-    "net total",
-    "total savings",
-    "summary",
-    "billable hours",
-];
-const DEFAULT_END_MARKERS: &[&str] = &[
-    "total",
-    "grand total",
-    "total:",
-    "grand total:",
-    "billable hours",
-    "total hours",
-    "net total",
-];
+const SCORE_EXACT: i32 = 100;
+const SCORE_ALL_TOKENS: i32 = 85;
+const SCORE_PARTIAL_BASE: i32 = 40;
+const SCORE_PARTIAL_SPAN: i32 = 30;
+const SCORE_SUBSTRING: i32 = 50;
+const SCORE_TYPE_PENALTY: i32 = 50;
+const SCORE_HINT_BONUS: i32 = 120;
+const SCORE_EXACT_HINT: i32 = 200;
+const SCORE_MIN_ACCEPT: i32 = 40;
 
 pub struct StructuralSynthesizer;
 
@@ -40,8 +30,8 @@ impl Synthesizer for StructuralSynthesizer {
             header_row,
             data_start_row,
             columns,
-            skip_keywords: DEFAULT_SKIP_KEYWORDS.iter().map(|s| (*s).to_string()).collect(),
-            end_markers: DEFAULT_END_MARKERS.iter().map(|s| (*s).to_string()).collect(),
+            skip_keywords: Vec::new(),
+            end_markers: Vec::new(),
             total_checks,
         })
     }
@@ -101,71 +91,94 @@ fn find_header_row(sheet: &RawSheet, schema: &Schema) -> Result<usize> {
 
 fn map_columns(sheet: &RawSheet, header_row: usize, schema: &Schema) -> Result<Vec<ColumnMap>> {
     let row = &sheet.rows[header_row];
-    let mut mapped = Vec::with_capacity(schema.columns.len());
+    let n = schema.columns.len();
+    let mut resolved: Vec<Option<ColumnMap>> = vec![None; n];
+    let mut meta_hits: Vec<Option<(ColumnMap, i32)>> = vec![None; n];
+    let mut candidates: Vec<(i32, usize, usize)> = Vec::new();
 
-    for spec in &schema.columns {
-        let table_hit = best_matching_col(sheet, header_row, row, spec);
-        let meta_hit = if spec.source_hint.is_some() && table_hit.is_some() {
+    for (spec_idx, spec) in schema.columns.iter().enumerate() {
+        let mut col_cands = scored_table_cols(sheet, header_row, row, spec);
+        let meta = if spec.source_hint.is_some() && !col_cands.is_empty() {
             None
         } else {
             find_metadata_anchor(sheet, header_row, spec)
         };
-
-        match (table_hit, meta_hit) {
-            (Some((col, t_score)), Some((anchor, m_score))) if m_score > t_score => {
-                let _ = col;
-                mapped.push(anchor);
-            }
-            (Some((col, _)), _) => mapped.push(ColumnMap {
-                source: ColumnSource::TableCol(col),
-                source_header: row[col].as_text().trim().to_string(),
-                target_name: spec.name.clone(),
-                dtype: spec.dtype,
-                nullable: spec.nullable,
-            }),
-            (None, Some((anchor, _))) => mapped.push(anchor),
-            (None, None) => {
-                let avail = sheet_headers_preview(sheet);
-                return Err(ShaleError::Synthesis(format!(
-                    "cannot map column '{}' in '{}' (headers: [{}])",
-                    spec.name,
-                    sheet.sheet_name,
-                    avail.join(", ")
-                )));
-            }
+        let best_table_score = col_cands.first().map_or(i32::MIN, |(_, s)| *s);
+        if let Some((anchor, m_score)) = meta
+            && (col_cands.is_empty() || m_score > best_table_score)
+        {
+            meta_hits[spec_idx] = Some((anchor, m_score));
+        }
+        for (col_idx, score) in col_cands.drain(..) {
+            candidates.push((score, spec_idx, col_idx));
         }
     }
-    Ok(mapped)
+
+    // Assign metadata wins first, then greedily assign table columns one-to-one by descending score.
+    for (spec_idx, hit) in meta_hits.into_iter().enumerate() {
+        if let Some((anchor, _)) = hit {
+            resolved[spec_idx] = Some(anchor);
+        }
+    }
+
+    candidates.sort_by(|a, b| b.0.cmp(&a.0).then_with(|| a.1.cmp(&b.1)).then_with(|| a.2.cmp(&b.2)));
+    let mut used_cols = HashSet::new();
+    for (_, spec_idx, col_idx) in candidates {
+        if resolved[spec_idx].is_some() || used_cols.contains(&col_idx) {
+            continue;
+        }
+        used_cols.insert(col_idx);
+        let spec = &schema.columns[spec_idx];
+        resolved[spec_idx] = Some(ColumnMap {
+            source: ColumnSource::TableCol(col_idx),
+            source_header: row[col_idx].as_text().trim().to_string(),
+            target_name: spec.name.clone(),
+            dtype: spec.dtype,
+            nullable: spec.nullable,
+        });
+    }
+
+    let avail = sheet_headers_preview(sheet);
+    resolved
+        .into_iter()
+        .enumerate()
+        .map(|(idx, opt)| {
+            opt.ok_or_else(|| {
+                ShaleError::Synthesis(format!(
+                    "cannot map column '{}' in '{}' (headers: [{}])",
+                    schema.columns[idx].name,
+                    sheet.sheet_name,
+                    avail.join(", ")
+                ))
+            })
+        })
+        .collect()
 }
 
-fn best_matching_col(sheet: &RawSheet, header_row: usize, row: &[RawCell], spec: &ColumnSpec) -> Option<(usize, i32)> {
+fn scored_table_cols(sheet: &RawSheet, header_row: usize, row: &[RawCell], spec: &ColumnSpec) -> Vec<(usize, i32)> {
     let needle = spec.source_hint.as_deref().unwrap_or(&spec.name);
-    let hint_bonus = if spec.source_hint.is_some() { 120 } else { 0 };
-    let money_target = matches!(spec.dtype, DataType::Currency | DataType::Float | DataType::Int)
-        && is_monetary_field(&spec.name);
+    let hint_bonus = if spec.source_hint.is_some() { SCORE_HINT_BONUS } else { 0 };
 
-    row.iter()
+    let mut out: Vec<(usize, i32)> = row
+        .iter()
         .enumerate()
         .filter_map(|(idx, cell)| {
             let text = cell.as_text();
             let trimmed = text.trim();
             let exact = trimmed.eq_ignore_ascii_case(needle.trim());
             let base = header_score(&text, needle);
-            if base < 40 && !(exact && spec.source_hint.is_some()) && !money_target {
+            if base < SCORE_MIN_ACCEPT && !(exact && spec.source_hint.is_some()) {
                 return None;
             }
             let type_ok = sample_col_matches_type(sheet, header_row + 1, idx, spec);
-            let algebraic = if money_target && type_ok && !(exact && spec.source_hint.is_some()) && col_passes_total_check(sheet, header_row + 1, idx) {
-                45
-            } else {
-                0
-            };
-            let raw_score = base + algebraic + if exact && spec.source_hint.is_some() { 200 } else if base >= 40 { hint_bonus } else { 0 };
-            let penalty = if (exact && spec.source_hint.is_some()) || type_ok { 0 } else { 50 };
+            let raw_score = base + if exact && spec.source_hint.is_some() { SCORE_EXACT_HINT } else if base >= SCORE_MIN_ACCEPT { hint_bonus } else { 0 };
+            let penalty = if (exact && spec.source_hint.is_some()) || type_ok { 0 } else { SCORE_TYPE_PENALTY };
             let score = raw_score - penalty;
-            (score >= 40).then_some((idx, score))
+            (score >= SCORE_MIN_ACCEPT).then_some((idx, score))
         })
-        .max_by_key(|(_, score)| *score)
+        .collect();
+    out.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+    out
 }
 
 fn sample_col_matches_type(sheet: &RawSheet, start_row: usize, col: usize, spec: &ColumnSpec) -> bool {
@@ -314,14 +327,19 @@ fn find_metadata_anchor(sheet: &RawSheet, header_row: usize, spec: &ColumnSpec) 
 }
 
 fn match_range_metadata(key: &str, val: &str, spec: &ColumnSpec) -> Option<(u8, i32)> {
+    let key_norm = normalize_ident(key);
+    let is_range_key = key_norm.split('_').any(|w| matches!(w, "date" | "dates" | "period" | "range" | "week" | "term"));
+    if !is_range_key {
+        return None;
+    }
     let (left, right) = split_range_pair(val)?;
     if parse_value(left, spec.dtype).is_none() || parse_value(right, spec.dtype).is_none() {
         return None;
     }
-    let name_lower = spec.name.to_ascii_lowercase();
-    let part = if name_lower.contains("start") || name_lower.contains("from") || name_lower.contains("begin") {
+    let name_norm = normalize_ident(&spec.name);
+    let part = if name_norm.split('_').any(|w| matches!(w, "start" | "from" | "begin")) {
         0
-    } else if name_lower.contains("end") || name_lower.contains("thru") || name_lower.contains("through") {
+    } else if name_norm.split('_').any(|w| matches!(w, "end" | "thru" | "through")) {
         1
     } else {
         return None;
@@ -369,7 +387,7 @@ pub fn header_score(raw_header: &str, target_name: &str) -> i32 {
     let rt = raw_header.trim();
     let tt = target_name.trim();
     if !rt.is_empty() && rt.eq_ignore_ascii_case(tt) {
-        return 100;
+        return SCORE_EXACT;
     }
     let h = normalize_ident(raw_header);
     let t = normalize_ident(target_name);
@@ -377,7 +395,7 @@ pub fn header_score(raw_header: &str, target_name: &str) -> i32 {
         return 0;
     }
     if h == t {
-        return 100;
+        return SCORE_EXACT;
     }
     let h_tokens: Vec<&str> = h.split('_').filter(|s| !s.is_empty()).collect();
     let t_tokens: Vec<&str> = t.split('_').filter(|s| !s.is_empty()).collect();
@@ -390,12 +408,15 @@ pub fn header_score(raw_header: &str, target_name: &str) -> i32 {
         })
         .count();
 
-    if overlap == t_tokens.len() {
-        90
+    if overlap == t_tokens.len() && overlap == h_tokens.len() {
+        SCORE_ALL_TOKENS + 5
+    } else if overlap == t_tokens.len() {
+        SCORE_ALL_TOKENS
     } else if overlap > 0 {
-        40 + (overlap as i32 * 20)
+        let denom = t_tokens.len().max(h_tokens.len()).max(1);
+        SCORE_PARTIAL_BASE + ((overlap * SCORE_PARTIAL_SPAN as usize) / denom) as i32
     } else if h.contains(&t) || t.contains(&h) {
-        50
+        SCORE_SUBSTRING
     } else {
         semantic_header_score(raw_header, target_name)
     }
@@ -422,7 +443,8 @@ pub fn infer_sheet_schema(sheet: &RawSheet) -> Schema {
     };
 
     let data_start = find_data_start(sheet, header_row);
-    let end = find_trailing_total_row(sheet, data_start).unwrap_or(sheet.rows.len());
+    let footer = locate_footer_block(sheet, data_start, &[]);
+    let end = footer.data_end_row;
 
     let mut seen: HashMap<String, usize> = HashMap::new();
     let mut cols = Vec::new();
@@ -492,8 +514,7 @@ fn infer_column_type_and_null(sheet: &RawSheet, start: usize, end: usize, col: u
     let mut has_currency_sym = false;
 
     for row in &sheet.rows[start..end] {
-        let is_skip = row.iter().any(|c| is_skip_cell(&c.as_text()));
-        if is_skip {
+        if !matches!(classify_row(row), RowKind::Data) {
             continue;
         }
         let cell = row.get(col).cloned().unwrap_or(RawCell::Empty);
@@ -549,27 +570,6 @@ fn infer_column_type_and_null(sheet: &RawSheet, start: usize, end: usize, col: u
     (dtype, nullable)
 }
 
-fn col_passes_total_check(sheet: &RawSheet, start_row: usize, col: usize) -> bool {
-    let Some(t_row) = find_trailing_total_row(sheet, start_row) else {
-        return false;
-    };
-    let mut sum = 0.0f64;
-    let mut seen_val = false;
-    for row in &sheet.rows[start_row..t_row] {
-        if row.iter().any(|c| is_skip_cell(&c.as_text())) {
-            continue;
-        }
-        if let Some(v) = row.get(col).and_then(parse_numeric_cell) {
-            sum += v;
-            seen_val = true;
-        }
-    }
-    sheet.rows[t_row]
-        .get(col)
-        .and_then(parse_numeric_cell)
-        .is_some_and(|expected| seen_val && (sum - expected).abs() <= 0.01)
-}
-
 fn normalize_ident(s: &str) -> String {
     let mut out = String::with_capacity(s.len());
     let mut prev_sep = true;
@@ -594,10 +594,18 @@ fn find_data_start(sheet: &RawSheet, header_row: usize) -> usize {
 }
 
 fn detect_total_checks(sheet: &RawSheet, data_start_row: usize, columns: &[ColumnMap]) -> Vec<TotalCheck> {
-    let Some(t_row) = find_trailing_total_row(sheet, data_start_row) else {
+    let table_cols: Vec<usize> = columns
+        .iter()
+        .filter_map(|c| match c.source {
+            ColumnSource::TableCol(idx) => Some(idx),
+            ColumnSource::Metadata { .. } => None,
+        })
+        .collect();
+    let footer = locate_footer_block(sheet, data_start_row, &table_cols);
+    let Some(check_row_idx) = footer.subtotal_row.or(footer.total_row) else {
         return Vec::new();
     };
-    let row = &sheet.rows[t_row];
+    let row = &sheet.rows[check_row_idx];
     let mut checks = Vec::new();
     for col in columns {
         let ColumnSource::TableCol(src_col) = col.source else { continue };
@@ -612,58 +620,6 @@ fn detect_total_checks(sheet: &RawSheet, data_start_row: usize, columns: &[Colum
         }
     }
     checks
-}
-
-fn find_trailing_total_row(sheet: &RawSheet, data_start_row: usize) -> Option<usize> {
-    let markers: Vec<(usize, bool)> = (data_start_row..sheet.rows.len())
-        .filter_map(|r| {
-            let row = &sheet.rows[r];
-            let has_marker = row.iter().any(|c| is_end_marker(&c.as_text()));
-            if !has_marker {
-                return None;
-            }
-            let is_grand = row.iter().any(|c| {
-                let l = c.as_text().trim().to_ascii_lowercase();
-                l.contains("grand total") || l.contains("net total")
-            });
-            Some((r, is_grand))
-        })
-        .collect();
-
-    let &(last_r, is_grand) = markers.last()?;
-    if markers.len() > 1 && !is_grand {
-        return None;
-    }
-    let data_after = (last_r + 1..sheet.rows.len())
-        .filter(|&r| {
-            sheet.non_empty_count(r) >= 2 && !sheet.rows[r].iter().any(|c| is_skip_cell(&c.as_text()))
-        })
-        .count();
-    if data_after > 0 && !is_grand {
-        return None;
-    }
-    Some(last_r)
-}
-
-fn is_skip_cell(text: &str) -> bool {
-    let lower = text.trim().to_ascii_lowercase();
-    let compact = lower.replace(['-', '_'], "");
-    DEFAULT_SKIP_KEYWORDS.iter().any(|kw| {
-        let kc = kw.replace(['-', '_'], "");
-        lower == *kw
-            || lower.starts_with(&format!("{kw} "))
-            || lower.starts_with(&format!("{kw}:"))
-            || compact == kc
-            || compact.starts_with(&format!("{kc} "))
-            || compact.starts_with(&format!("{kc}:"))
-    })
-}
-
-fn is_end_marker(text: &str) -> bool {
-    let lower = text.trim().to_ascii_lowercase();
-    DEFAULT_END_MARKERS
-        .iter()
-        .any(|m| lower == *m || lower == format!("{m}:") || lower.starts_with(&format!("{m}:")))
 }
 
 fn parse_numeric_cell(cell: &RawCell) -> Option<f64> {

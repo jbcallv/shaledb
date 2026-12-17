@@ -75,7 +75,7 @@ fn token_axes(tok: &str) -> &'static [(usize, f32)] {
             &[(3, 1.0)]
         }
         "name" => &[(0, 0.45), (1, 0.4), (2, 0.4), (3, 0.45)],
-        "amount" | "amt" | "total" | "sum" | "grand" | "balanc" | "revenu" | "sale" | "spend" | "gross" | "net" | "payment" | "valu" | "value" => {
+        "amount" | "amt" | "total" | "sum" | "grand" | "balanc" | "revenu" | "sale" | "spend" | "gross" | "net" | "payment" | "pay" | "valu" | "value" => {
             &[(4, 1.0)]
         }
         "rate" | "pric" | "price" | "fee" | "cost" | "charg" | "charge" | "hourli" | "hourly" | "salari" | "salary" => {
@@ -89,7 +89,7 @@ fn token_axes(tok: &str) -> &'static [(usize, f32)] {
         }
         "start" | "begin" | "from" | "open" | "effect" => &[(8, 1.0), (7, 0.3)],
         "end" | "thru" | "through" | "until" | "expir" | "clos" => &[(9, 1.0), (7, 0.3)],
-        "not" | "note" | "detail" | "desc" | "descript" | "description" | "memo" | "comment" | "summari" | "summary" | "item" | "servic" | "service" | "work" | "lin" | "line" | "reason" => {
+        "not" | "note" | "detail" | "desc" | "descrip" | "descript" | "description" | "memo" | "comment" | "summari" | "summary" | "item" | "servic" | "service" | "work" | "lin" | "line" | "reason" => {
             &[(10, 1.0)]
         }
         "id" | "num" | "number" | "no" | "cod" | "code" | "ref" | "key" | "invoic" | "invoice" | "inv" | "order" | "po" | "sku" => {

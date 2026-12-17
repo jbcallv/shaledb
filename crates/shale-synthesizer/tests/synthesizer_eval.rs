@@ -82,12 +82,12 @@ fn concept_vectors_algebraic_proof_and_auto_infer() {
     };
 
     // Concept vectors map customer -> BILL TO, worker -> Consultant, details -> Memo;
-    // Algebraic TotalCheck maps revenue: CURRENCY -> cryptic header 'F4' whose sum == $2,000.00.
+    // Column choice stays independent of TotalCheck (F4 uses explicit hint).
     let schema = Schema::new(vec![
         ColumnSpec::required("customer", DataType::String),
         ColumnSpec::required("worker", DataType::String),
         ColumnSpec::required("details", DataType::String),
-        ColumnSpec::required("revenue", DataType::Currency),
+        ColumnSpec::required("revenue", DataType::Currency).with_hint("F4"),
         ColumnSpec::required("units", DataType::Int).with_hint("Qty"),
     ]);
 
@@ -152,4 +152,44 @@ fn pins_exact_hint_skips_interleaved_totals_and_infers_wide_rows() {
     let amount = inferred.columns.iter().find(|c| c.name == "amount").unwrap();
     assert_eq!(flag.dtype, DataType::Int);
     assert_eq!(amount.dtype, DataType::Float);
+}
+
+#[test]
+fn maps_one_to_one_bounded_scores_and_no_invented_vendor_from_period() {
+    let sheet = RawSheet {
+        source_uri: "trap.xlsx".into(),
+        content_hash: "tr1".into(),
+        sheet_name: "Inv".into(),
+        rows: vec![
+            vec![RawCell::Str("Period: Jan - Mar".into())],
+            vec![
+                RawCell::Str("Net Amount Due Prior Period".into()),
+                RawCell::Str("Net Amount Due This Period".into()),
+                RawCell::Str("Subtotal".into()),
+            ],
+            vec![RawCell::Str("$100.00".into()), RawCell::Str("$250.00".into()), RawCell::Str("$250.00".into())],
+        ],
+    };
+
+    // Exact match must beat partial-overlap header with more tokens.
+    let schema = Schema::new(vec![
+        ColumnSpec::required("net_amount_due_this_period", DataType::Currency),
+    ]);
+    let plan = StructuralSynthesizer.synthesize(&sheet, &schema).unwrap();
+    assert_eq!(plan.columns[0].source, ColumnSource::TableCol(1));
+
+    // Must not invent "Mar" for missing vendor column from "Period: Jan - Mar".
+    let missing_vendor = Schema::new(vec![
+        ColumnSpec::required("vendor", DataType::String),
+        ColumnSpec::required("net_amount_due_this_period", DataType::Currency),
+    ]);
+    assert!(StructuralSynthesizer.synthesize(&sheet, &missing_vendor).is_err());
+
+    // Two fields cannot map to the same single column.
+    let dup = Schema::new(vec![
+        ColumnSpec::required("amount", DataType::Currency),
+        ColumnSpec::required("net_amount_due_this_period", DataType::Currency),
+    ]);
+    let dup_plan = StructuralSynthesizer.synthesize(&sheet, &dup).unwrap();
+    assert_ne!(dup_plan.columns[0].source, dup_plan.columns[1].source);
 }

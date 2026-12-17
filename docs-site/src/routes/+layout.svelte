@@ -55,7 +55,7 @@
     <main class="content">
       {@render children()}
       <footer class="doc-foot">
-        <span>{all.length} guides · Built by EximoTech · Apache 2.0</span>
+        <span>{all.length} guides</span>
         <a href="https://github.com/jbcallv/shaledb/tree/main/docs-site/src/content">Edit this page on GitHub</a>
       </footer>
     </main>
@@ -82,10 +82,10 @@
   .sidebar { flex: 0 0 236px; padding: 40px 0; font-size: 15px; }
   .sidebar nav { position: sticky; top: 104px; display: flex; flex-direction: column; gap: 26px; max-height: calc(100vh - 128px); overflow-y: auto; }
   .group { display: flex; flex-direction: column; gap: 2px; }
-  .group-title { margin: 0 0 6px 10px; font-size: 13px; font-weight: 600; color: var(--text); }
-  .side-link { display: block; padding: 7px 10px; border-radius: 6px; color: var(--muted); text-decoration: none; }
+  .group-title { margin: 0 0 8px 12px; font: 500 11px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
+  .side-link { display: block; padding: 7px 12px; border-radius: 8px; color: var(--muted); text-decoration: none; }
   .side-link:hover { color: var(--text); background: #111317; }
-  .side-link.active { color: var(--text); background: #16191E; font-weight: 500; }
+  .side-link.active { color: var(--text); background: #14171B; box-shadow: inset 2px 0 0 var(--accent); font-weight: 500; }
 
   .content { flex: 1 1 560px; min-width: 0; max-width: 760px; padding: 48px 0 72px; }
   .doc-foot { margin-top: 64px; padding-top: 24px; border-top: 1px solid var(--border); display: flex; flex-wrap: wrap; justify-content: space-between; gap: 12px; font-size: 14px; color: var(--dim); }

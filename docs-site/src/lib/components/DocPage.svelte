@@ -28,7 +28,7 @@
 </nav>
 
 <style>
-  .eyebrow { margin: 0 0 8px; font-size: 14px; color: var(--dim); }
+  .eyebrow { margin: 0 0 10px; font: 500 11.5px var(--mono); letter-spacing: .14em; text-transform: uppercase; color: var(--dim); }
   .pager { margin-top: 56px; display: grid; grid-template-columns: 1fr 1fr; gap: 12px; }
   .card { display: flex; flex-direction: column; gap: 4px; border: 1px solid var(--border); background: var(--surface); border-radius: 8px; padding: 16px 18px; color: var(--text); font-weight: 500; text-decoration: none; transition: border-color 0.15s; }
   .card:hover { border-color: var(--border-strong); color: var(--text); }

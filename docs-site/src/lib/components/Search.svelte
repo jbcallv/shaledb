@@ -121,7 +121,7 @@
 
 <style>
   .search { position: relative; flex: 1 1 280px; max-width: 440px; margin: 0 auto; }
-  .box { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 8px; background: var(--surface); transition: border-color 0.15s; }
+  .box { display: flex; align-items: center; gap: 10px; min-height: 40px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: 10px; background: var(--surface); transition: border-color 0.15s; }
   .box:focus-within { border-color: #4a4f57; }
   .box svg { width: 15px; height: 15px; flex: none; fill: none; stroke: var(--dim); stroke-width: 1.6; stroke-linecap: round; }
   input { flex: 1; min-width: 0; border: 0; background: none; font: 400 15px var(--sans); color: var(--text); outline: none; }

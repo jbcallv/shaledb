@@ -598,7 +598,7 @@
         teams, cur: { ...t, isFin: team === 'finance', isOps: team === 'ops', isAudW: team === 'audit' && !narrow, isAudN: team === 'audit' && narrow, isAI: team === 'ai' },
         menu: this.state.menu, menuIcon: this.state.menu ? 'M4 4l10 10M14 4L4 14' : 'M2 5h14M2 9h14M2 13h14',
         toggleMenu: () => this.setState({ menu: !this.state.menu }), closeMenu: () => this.setState({ menu: false }),
-        menuLinks: [['Product', '#how'], ['Use cases', '#teams'], ['Security', '#security'], ['Pricing', '#pricing'], ['Docs', 'https://docs.shaledb.com'], ['GitHub', 'https://github.com/jbcallv/shaledb']].map(([label, href]) => ({ label, href })),
+        menuLinks: [['Product', '#how'], ['Use cases', '#teams'], ['Security', '#security'], ['Pricing', '#pricing'], ['Docs', 'https://docs.shaledb.com']].map(([label, href]) => ({ label, href })),
         modes: MODES.map((m) => ({ ...m, on: m.id === this.state.mode, tabStyle: seg(m.id === this.state.mode), pick: () => this.setState({ mode: m.id }) })),
         modeText: cm.text, fileName: cm.file, isStrict: cm.id === 'strict', isSemantic: cm.id === 'semantic', isQuarantine: cm.id === 'quarantine',
         copyLabel: this.state.copied ? 'Copied' : 'Copy',
@@ -649,10 +649,10 @@
         <span style="font-size: 19px; font-weight: 600; letter-spacing: -0.01em">shale<span style="color: #80868E">db</span></span>
       </a>
       <div class="nav-links">
-        <a href="#how">Product</a><a href="#teams">Use cases</a><a href="#security">Security</a><a href="#pricing">Pricing</a><a href="https://docs.shaledb.com">Docs</a><a href="https://github.com/jbcallv/shaledb">GitHub</a>
+        <a href="#how">Product</a><a href="#teams">Use cases</a><a href="#security">Security</a><a href="#pricing">Pricing</a><a href="https://docs.shaledb.com">Docs</a>
       </div>
-      <div class="nav-cta" style="margin-left: auto; display: flex; align-items: center; gap: 20px">
-        <a href="https://dashboard.shaledb.com" style="color: #A3A9B0; text-decoration: none; font-size: 15px">Sign in</a>
+      <div class="nav-cta" style="margin-left: auto; display: flex; align-items: center; gap: 10px">
+        <a href="https://github.com/jbcallv/shaledb" class="btn btn-s" aria-label="ShaleDB on GitHub" style="min-height: 40px; padding: 0 14px; font-size: 15px; gap: 8px"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
         <a href="https://dashboard.shaledb.com" class="btn btn-p" style="min-height: 40px; padding: 0 16px; font-size: 15px">Launch Cloud</a>
       </div>
       <button type="button" class="nav-toggle" onclick={vals.toggleMenu} aria-label="Open menu" aria-expanded={vals.menu} style="margin-left: auto">
@@ -663,7 +663,7 @@
       <div style="position: absolute; left: 0; right: 0; top: 65px; background: #08090B; border-bottom: 1px solid #1E2127; padding: 8px 20px 24px; display: flex; flex-direction: column; animation: fade .2s ease-out both">
         {#each vals.menuLinks as m}<a href={m.href} onclick={vals.closeMenu} style="padding: 14px 0; border-bottom: 1px solid #14171B; color: #ECEDEE; text-decoration: none; font-size: 18px">{m.label}</a>{/each}
         <div style="display: flex; gap: 12px; margin-top: 20px">
-          <a href="https://dashboard.shaledb.com" class="btn btn-s" style="flex: 1 1 0; justify-content: center; box-sizing: border-box">Sign in</a>
+          <a href="https://github.com/jbcallv/shaledb" class="btn btn-s" style="flex: 1 1 0; justify-content: center; box-sizing: border-box; gap: 8px"><svg width="18" height="18" viewBox="0 0 16 16" aria-hidden="true" fill="currentColor"><path d="M8 0C3.58 0 0 3.58 0 8c0 3.54 2.29 6.53 5.47 7.59.4.07.55-.17.55-.38 0-.19-.01-.82-.01-1.49-2.01.37-2.53-.49-2.69-.94-.09-.23-.48-.94-.82-1.13-.28-.15-.68-.52-.01-.53.63-.01 1.08.58 1.23.82.72 1.21 1.87.87 2.33.66.07-.52.28-.87.51-1.07-1.78-.2-3.64-.89-3.64-3.95 0-.87.31-1.59.82-2.15-.08-.2-.36-1.02.08-2.12 0 0 .67-.21 2.2.82.64-.18 1.32-.27 2-.27.68 0 1.36.09 2 .27 1.53-1.04 2.2-.82 2.2-.82.44 1.1.16 1.92.08 2.12.51.56.82 1.27.82 2.15 0 3.07-1.87 3.75-3.65 3.95.29.25.54.73.54 1.48 0 1.07-.01 1.93-.01 2.2 0 .21.15.46.55.38A8.013 8.013 0 0016 8c0-4.42-3.58-8-8-8z"/></svg>GitHub</a>
           <a href="https://dashboard.shaledb.com" class="btn btn-p" style="flex: 1 1 0; justify-content: center; box-sizing: border-box">Launch Cloud</a>
         </div>
       </div>

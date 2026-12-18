@@ -1,0 +1,27 @@
+# ShaleDB
+
+> Zero-ETL Rust query and verification engine for messy spreadsheets, PDFs, Word docs, CSV/JSON files, and cloud storage folders. Query inconsistent multi-layout files directly with SQL (ShaleQL), enforce cross-row math checks, quarantine broken files, and trace every number to its exact source cell at $0 LLM cost.
+
+- Website: https://shaledb.com/
+- Docs: https://docs.shaledb.com/
+- Full LLM reference: https://shaledb.com/llms-full.txt
+- Docs LLM corpus: https://docs.shaledb.com/llms-full.txt
+- Cloud Dashboard: https://dashboard.shaledb.com/
+- GitHub: https://github.com/jbcallv/shaledb
+- PyPI: https://pypi.org/project/shaledb/
+- Official MCP Registry: io.github.jbcallv/shaledb
+
+## Key Pages
+
+- [Home](https://shaledb.com/): Overview, architecture, interactive use cases, benchmark (1,000 workbooks, 10/10 corrupted caught), pricing, and FAQ.
+- [Use Cases](https://shaledb.com/use-cases): Insurance loss runs & bordereaux, CRE rent rolls & T-12s, M&A QoE diligence, 3PL invoice audits, and AI agents via MCP.
+- [Compare](https://shaledb.com/compare): Side-by-side comparison vs. custom Python (`openpyxl`/`pdfplumber`) ETL scripts, DuckDB/Polars, and LLM document extraction.
+- [Security](https://shaledb.com/security): Single-binary VPC/on-prem deployment, read-only OAuth/IAM connectors, zero third-party AI calls, and Apache-2.0 source.
+- [FAQ](https://shaledb.com/faq): Answers on ShaleQL syntax, Strict/Semantic/Quarantine modes, TotalCheck verification, cell provenance, and pricing.
+
+## Install
+
+- Python & CLI wrapper: `pip install shaledb`
+- Docker: `docker pull ghcr.io/jbcallv/shaledb`
+- Rust from source: `cargo build --release --bin shale`
+- MCP server: `shale mcp`

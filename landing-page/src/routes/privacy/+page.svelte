@@ -6,6 +6,7 @@
   title="Privacy Policy"
   description="How ShaleDB handles account details, read-only cloud storage connections, encrypted credentials, and billing information."
   updated="December 16, 2026"
+  path="/privacy"
 >
   <p>This Privacy Policy explains how ShaleDB ("ShaleDB", "we", "our") collects, uses, and protects information when you use <code>shaledb.com</code>, <code>docs.shaledb.com</code>, <code>dashboard.shaledb.com</code>, and the ShaleDB Cloud API (<code>api.shaledb.com</code>).</p>
 

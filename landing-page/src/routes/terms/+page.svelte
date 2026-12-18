@@ -6,6 +6,7 @@
   title="Terms of Service"
   description="Terms governing the use of ShaleDB Cloud and hosted services."
   updated="December 16, 2026"
+  path="/terms"
 >
   <p>These Terms of Service ("Terms") govern your use of ShaleDB Cloud at <code>dashboard.shaledb.com</code> and <code>api.shaledb.com</code> ("Service"). The open-source ShaleDB CLI and Rust crates are separately licensed under the <a href="https://github.com/jbcallv/shaledb/blob/main/LICENSE" target="_blank" rel="noopener noreferrer">Apache License 2.0</a>.</p>
 

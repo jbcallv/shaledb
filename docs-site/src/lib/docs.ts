@@ -186,6 +186,10 @@ export function getAllDocs(): DocPage[] {
   return ALL_DOCS;
 }
 
+export function getAllDocsWithMarkdown(): (DocPage & { body: string })[] {
+  return PARSED;
+}
+
 export function getDocBySlug(slug: string): DocPage | undefined {
   return ALL_DOCS.find((d) => d.slug === slug);
 }

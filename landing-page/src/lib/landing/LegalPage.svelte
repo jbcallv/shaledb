@@ -2,12 +2,15 @@
   import type { Snippet } from 'svelte';
   import Logo from './Logo.svelte';
 
-  let { title, description, updated, children }: { title: string; description: string; updated: string; children: Snippet } = $props();
+  let { title, description, updated, path = '', children }: { title: string; description: string; updated: string; path?: string; children: Snippet } = $props();
 </script>
 
 <svelte:head>
   <title>{title} · ShaleDB</title>
   <meta name="description" content={description} />
+  {#if path}
+    <link rel="canonical" href={`https://shaledb.com${path}`} />
+  {/if}
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Sans:wght@400;500;600&display=swap" rel="stylesheet" />
@@ -36,6 +39,10 @@
       <div class="brand small"><Logo size={22} /> <span>shale<em>db</em></span> <small>© 2026</small></div>
       <div class="flinks">
         <a href="/">Home</a>
+        <a href="/use-cases">Use cases</a>
+        <a href="/compare">Compare</a>
+        <a href="/security">Security</a>
+        <a href="/faq">FAQ</a>
         <a href="https://docs.shaledb.com">Docs</a>
         <a href="https://dashboard.shaledb.com">Dashboard</a>
         <a href="/privacy">Privacy</a>

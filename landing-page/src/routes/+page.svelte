@@ -618,25 +618,123 @@
     return { destroy() { fn(null); } };
   }
   onMount(() => { c.componentDidMount(); return () => c.componentWillUnmount(); });
+
+  const HOME_FAQS = [
+    {
+      q: 'What is ShaleDB and how does it query spreadsheets without ETL?',
+      a: 'ShaleDB is a zero-ETL query and verification engine written in Rust. You declare the columns you want in ShaleQL, and ShaleDB infers layouts per file automatically, caches Arrow IPC and Parquet shards, and executes SQL over messy Excel (.xlsx, .xls), PDF, CSV, Word, and cloud storage folders in milliseconds.'
+    },
+    {
+      q: 'How does ShaleDB handle files with different headers or broken math?',
+      a: 'In Strict mode, any file that fails type validation or TotalCheck conservation (SUM of line items matching the file total within $0.005) stops the run before bad rows reach Postgres. In Quarantine mode, bad files are held aside with cell-level reasons while valid files proceed.'
+    },
+    {
+      q: 'Does ShaleDB use LLMs or send company files to third-party AI APIs?',
+      a: 'No. Layout synthesis and verification run 100% deterministically in Rust at $0 LLM API cost. Your files stay locally on your machine, inside your VPC, or inside your isolated Shale Cloud workspace.'
+    },
+    {
+      q: 'How does cell-level provenance work?',
+      a: 'Adding WITH PROVENANCE attaches the exact source file, sheet name, and cell coordinate (such as Q4_Bordereau > C5) in a _provenance column for every returned value.'
+    },
+    {
+      q: 'Which cloud drives, databases, and AI agents are supported?',
+      a: 'ShaleDB reads local folders, S3, Google Cloud Storage, Google Drive, Dropbox, SharePoint, OneDrive, and PostgreSQL, outputs to Postgres, Parquet, CSV, or BI tools, and exposes an official stdio MCP server (shale mcp) for Claude, Cursor, and Antigravity.'
+    },
+    {
+      q: 'How does ShaleDB compare to Python scripts or DuckDB?',
+      a: 'Python openpyxl/pdfplumber pipelines break whenever a vendor shifts columns, and DuckDB expects uniform tables. ShaleDB handles mismatched partner layouts automatically, enforces math checks, and caches repeat queries in 42.0 ms across 1,000 workbooks.'
+    }
+  ];
+
+  const homeJsonLd = `<script type="application/ld+json">${JSON.stringify({
+    '@context': 'https://schema.org',
+    '@graph': [
+      {
+        '@type': 'Organization',
+        '@id': 'https://shaledb.com/#org',
+        name: 'ShaleDB',
+        url: 'https://shaledb.com/',
+        email: 'sales@eximotech.com',
+        logo: 'https://shaledb.com/icon-512.png',
+        sameAs: [
+          'https://github.com/jbcallv/shaledb',
+          'https://pypi.org/project/shaledb/',
+          'https://docs.shaledb.com/'
+        ]
+      },
+      {
+        '@type': 'WebSite',
+        '@id': 'https://shaledb.com/#website',
+        name: 'ShaleDB',
+        url: 'https://shaledb.com/',
+        publisher: { '@id': 'https://shaledb.com/#org' }
+      },
+      {
+        '@type': 'SoftwareApplication',
+        name: 'ShaleDB',
+        applicationCategory: 'DeveloperApplication',
+        operatingSystem: 'Linux, macOS, Windows',
+        license: 'https://opensource.org/licenses/Apache-2.0',
+        url: 'https://shaledb.com/',
+        downloadUrl: 'https://pypi.org/project/shaledb/',
+        softwareVersion: '0.1.3',
+        description: 'Zero-ETL Rust query and verification engine for messy Excel spreadsheets, PDFs, Word docs, CSVs, and cloud folders with cell-level provenance and TotalCheck math verification.',
+        featureList: [
+          'Zero-ETL SQL over heterogeneous .xlsx, .xls, .pdf, .docx, .csv, and cloud folders',
+          'Deterministic layout synthesis with zero LLM API calls',
+          'TotalCheck math conservation proofs and STRICT/QUARANTINE/SEMANTIC modes',
+          'Cell-level provenance tracking (_provenance)',
+          'CLI, Python SDK, HTTP API, PostgreSQL sync, and stdio MCP server'
+        ],
+        offers: [
+          { '@type': 'Offer', name: 'Developer (Open Source)', price: '0', priceCurrency: 'USD' },
+          { '@type': 'Offer', name: 'Shale Cloud', price: '99', priceCurrency: 'USD' }
+        ],
+        publisher: { '@id': 'https://shaledb.com/#org' }
+      },
+      {
+        '@type': 'VideoObject',
+        name: 'ShaleDB Walkthrough: Query three mismatched partner spreadsheets with cell provenance',
+        description: 'One query across three partner loss runs in different layouts returns verified rows, catches corrupted totals, and traces every number to its exact source cell.',
+        thumbnailUrl: 'https://shaledb.com/media/exec_walkthrough_poster.jpg',
+        contentUrl: 'https://shaledb.com/media/exec_walkthrough_1080p.mp4',
+        uploadDate: '2026-12-16T00:00:00Z',
+        duration: 'PT1M48S'
+      },
+      {
+        '@type': 'FAQPage',
+        mainEntity: HOME_FAQS.map((item) => ({
+          '@type': 'Question',
+          name: item.q,
+          acceptedAnswer: { '@type': 'Answer', text: item.a }
+        }))
+      }
+    ]
+  }).replace(/</g, '\\u003c')}<` + '/script>';
 </script>
 
 <svelte:head>
-  <title>ShaleDB · Your files are already a database</title>
-  <meta name="description" content="Query every spreadsheet and PDF your company has. Every number is checked against its file's own totals and traced to the cell it came from. Runs in your cloud, no model calls." />
-  <meta property="og:title" content="ShaleDB · Your files are already a database" />
-  <meta property="og:description" content="Query every spreadsheet and PDF you own. Trust every number." />
+  <title>ShaleDB · Query spreadsheets and PDFs with SQL, zero ETL</title>
+  <meta name="description" content="Query messy Excel spreadsheets, PDFs, Word docs, CSVs, S3, SharePoint, and Google Drive directly with SQL. Zero ETL scripts, TotalCheck math verification, cell-level provenance, and $0 LLM calls." />
+  <meta name="robots" content="index, follow, max-image-preview:large, max-snippet:-1, max-video-preview:-1" />
+  <meta property="og:title" content="ShaleDB · Query spreadsheets and PDFs with SQL, zero ETL" />
+  <meta property="og:description" content="Query messy Excel, PDF, and cloud folders directly with SQL. Every number checked against its file's own totals and traced to its exact source cell." />
   <meta name="theme-color" content="#08090B" />
   <link rel="canonical" href="https://shaledb.com/" />
   <meta property="og:url" content="https://shaledb.com/" />
   <meta property="og:type" content="website" />
   <meta property="og:site_name" content="ShaleDB" />
   <meta property="og:image" content="https://shaledb.com/media/exec_walkthrough_poster.jpg" />
+  <meta property="og:image:alt" content="ShaleDB querying mismatched spreadsheets with cell provenance and quarantine checks" />
   <meta name="twitter:card" content="summary_large_image" />
-  <meta name="twitter:title" content="ShaleDB · Your files are already a database" />
-  <meta name="twitter:description" content="Query every spreadsheet and PDF you own. Trust every number." />
+  <meta name="twitter:title" content="ShaleDB · Query spreadsheets and PDFs with SQL, zero ETL" />
+  <meta name="twitter:description" content="Query messy Excel, PDF, and cloud folders directly with SQL. TotalCheck verification, cell provenance, $0 LLM cost." />
+  <meta name="twitter:image" content="https://shaledb.com/media/exec_walkthrough_poster.jpg" />
+  <link rel="alternate" type="text/plain" title="LLMs Index" href="https://shaledb.com/llms.txt" />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin="anonymous" />
   <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=IBM+Plex+Sans:wght@300;400;500;600&display=swap" rel="stylesheet" />
+  {@html homeJsonLd}
 </svelte:head>
 
 <div style="font-family: 'IBM Plex Sans', 'Helvetica Neue', Arial, sans-serif; color: #ECEDEE; background: #08090B; -webkit-font-smoothing: antialiased; overflow: hidden">
@@ -670,6 +768,7 @@
     {/if}
   </header>
 
+  <main>
   <!-- HERO -->
   <section style="position: relative; padding: 96px 0 24px">
     <div class="wrap">
@@ -690,7 +789,7 @@
   <!-- HOW IT WORKS -->
   <section id="how" class="wrap sec">
     <p class="lbl">How it works</p>
-    <p class="h2">From messy files to numbers you can defend.</p>
+    <h2 class="h2">From messy files to numbers you can defend.</h2>
     <div style="margin-top: 48px; display: flex; flex-wrap: wrap; gap: 32px 56px; align-items: stretch">
       <div role="tablist" aria-label="Capabilities" class="tabs">
         {#each vals.feats as f}
@@ -1062,9 +1161,12 @@
     <div class="wrap" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(460px, 100%), 1fr)); align-items: center; gap: 24px 48px">
       <div>
         <p class="lbl">Public benchmark</p>
-        <p class="h2" style="font-size: clamp(32px, 4vw, 52px)">1,000 messy workbooks. 10 corrupted on purpose. <span style="color: #F87171">All 10 caught.</span></p>
+        <h2 class="h2" style="font-size: clamp(32px, 4vw, 52px)">1,000 messy workbooks. 10 corrupted on purpose. <span style="color: #F87171">All 10 caught.</span></h2>
         <p class="sub">Each bright dot is one workbook. No mapping files, no model calls.</p>
-        <a href="https://github.com/jbcallv/shaledb/tree/main/benchmarks" style="display: inline-block; margin-top: 24px; font-size: 16px; text-decoration: none">Run it yourself →</a>
+        <div style="margin-top: 24px; display: flex; flex-wrap: wrap; gap: 20px">
+          <a href="https://github.com/jbcallv/shaledb/tree/main/benchmarks" style="font-size: 16px; text-decoration: none">Run it yourself →</a>
+          <a href="/compare" style="font-size: 16px; text-decoration: none; color: #A3A9B0">Compare vs Python &amp; DuckDB →</a>
+        </div>
       </div>
       <div style="position: relative; width: 100%; max-width: 600px; aspect-ratio: 1 / 1; margin: 0 auto">
         <canvas use:ref={vals.globeRef} aria-label="A rotating globe of 1,000 dots, one per benchmark workbook, with 10 red dots for the corrupted files linked to a held for review marker" style="position: absolute; inset: 0; width: 100%; height: 100%; display: block"></canvas>
@@ -1087,8 +1189,10 @@
 
   <!-- USE CASES -->
   <section id="teams" class="wrap sec">
-    <p class="lbl">Use cases</p>
-    <p class="h2">Ask the question your team actually has.</p>
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 20px">
+      <div><p class="lbl">Use cases</p><h2 class="h2">Ask the question your team actually has.</h2></div>
+      <a href="/use-cases" class="btn btn-s">Explore use cases →</a>
+    </div>
     <div style="margin-top: 48px; display: flex; flex-wrap: wrap; gap: 32px 56px; align-items: stretch">
       <div role="tablist" aria-label="Teams" class="team-tabs">
         {#each vals.teams as t}
@@ -1239,7 +1343,7 @@
   <!-- SOURCES -->
   <section class="wrap sec">
     <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 20px">
-      <div><p class="lbl">Connectors</p><p class="h2">Works where your files already live.</p><p class="sub">Drives, buckets and databases in. Postgres, Parquet, BI tools and agents out.</p></div>
+      <div><p class="lbl">Connectors</p><h2 class="h2">Works where your files already live.</h2><p class="sub">Drives, buckets and databases in. Postgres, Parquet, BI tools and agents out.</p></div>
       <a href="https://docs.shaledb.com/docs/connectors" class="btn btn-s">See connectors →</a>
     </div>
     <div class="only-wide" style="margin-top: 44px">
@@ -1293,8 +1397,10 @@
 
   <!-- SECURITY -->
   <section id="security" class="wrap sec">
-    <p class="lbl">Security</p>
-    <p class="h2">Your files never leave your walls.</p>
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 20px">
+      <div><p class="lbl">Security</p><h2 class="h2">Your files never leave your walls.</h2></div>
+      <a href="/security" class="btn btn-s">Security architecture →</a>
+    </div>
     <div style="margin-top: 48px; border-bottom: 1px solid #1E2127">
       {#each vals.secRows as s}
         <div class="prow">
@@ -1312,7 +1418,7 @@
   <section id="developers" class="wrap sec" style="display: grid; grid-template-columns: repeat(auto-fit, minmax(min(420px, 100%), 1fr)); gap: 40px 64px; align-items: center">
     <div>
       <p class="lbl">For engineers</p>
-      <p class="h2" style="font-size: clamp(30px, 3.6vw, 46px)">Declare the table you want. Run it anywhere.</p>
+      <h2 class="h2" style="font-size: clamp(30px, 3.6vw, 46px)">Declare the table you want. Run it anywhere.</h2>
       <p class="sub">Name the columns you want. Shale finds them in every file, whatever the layout, and keeps the source cell for each value.</p>
       <p style="margin: 14px 0 0; font-size: 16px; line-height: 1.6; color: #A3A9B0">The same query runs from the CLI, HTTP, Python or MCP.</p>
       <div role="tablist" aria-label="Install" style="margin-top: 24px; display: inline-flex; gap: 4px; padding: 4px; border: 1px solid #1E2127; border-radius: 10px; background: #0E1013">
@@ -1343,7 +1449,7 @@
   <!-- PRICING -->
   <section id="pricing" class="wrap sec">
     <p class="lbl">Pricing</p>
-    <p class="h2">Free to build with. Pay when we run it.</p>
+    <h2 class="h2">Free to build with. Pay when we run it.</h2>
     <div class="only-narrow" style="margin-top: 36px">
       <div style="display: flex; flex-direction: column; gap: 14px">
         {#each vals.planCards as p}
@@ -1378,6 +1484,22 @@
     </div>
   </section>
 
+  <!-- FAQ -->
+  <section id="faq" class="wrap sec">
+    <div style="display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-end; gap: 20px">
+      <div><p class="lbl">FAQ</p><h2 class="h2">Common questions.</h2></div>
+      <a href="/faq" class="btn btn-s">All questions →</a>
+    </div>
+    <div style="margin-top: 40px; border-top: 1px solid #1E2127">
+      {#each HOME_FAQS as item}
+        <details class="faq-row">
+          <summary>{item.q}</summary>
+          <p>{item.a}</p>
+        </details>
+      {/each}
+    </div>
+  </section>
+
   <!-- FINAL CTA -->
   <section class="wrap sec">
     <div style="position: relative; text-align: center; padding: 120px 20px">
@@ -1393,6 +1515,7 @@
       </div>
     </div>
   </section>
+  </main>
 
   <!-- FOOTER -->
   <footer class="wrap" style="padding-top: 80px; padding-bottom: 40px">
@@ -1402,7 +1525,7 @@
         <span style="font-size: 17px; font-weight: 600; letter-spacing: -0.01em">shale<span style="color: #80868E">db</span></span>
       </a>
       <nav aria-label="Footer" class="foot-links">
-        <a href="https://docs.shaledb.com">Docs</a><a href="https://dashboard.shaledb.com">Dashboard</a><a href="#pricing">Pricing</a><a href="https://github.com/jbcallv/shaledb">GitHub</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
+        <a href="/use-cases">Use cases</a><a href="/compare">Compare</a><a href="/security">Security</a><a href="/faq">FAQ</a><a href="https://docs.shaledb.com">Docs</a><a href="https://dashboard.shaledb.com">Dashboard</a><a href="#pricing">Pricing</a><a href="https://github.com/jbcallv/shaledb">GitHub</a><a href="/privacy">Privacy</a><a href="/terms">Terms</a>
       </nav>
     </div>
     <div class="foot" style="margin-top: 28px; font-size: 13.5px; color: #5C626A">
